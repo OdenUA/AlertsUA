@@ -33,6 +33,10 @@ export class InstallationsService {
     const now = TimeUtil.getNowInKyiv();
 
     await this.databaseService.withTransaction(async (client) => {
+      // Lock before any row locks so concurrent registrations with the same token
+      // queue up here instead of deadlocking on rows they lock in different order.
+      await this.lockPushToken(client, dto.fcm_token);
+
       await client.query(
         `
           INSERT INTO device_installations (
@@ -123,14 +127,23 @@ export class InstallationsService {
     }
 
     await this.databaseService.withTransaction(async (client) => {
-      await client.query(
+      await this.lockPushToken(client, fcmToken);
+
+      // Re-check under the lock: while this request waited, a concurrent registration
+      // with the same token may have marked this installation 'replaced'. Then the token
+      // must stay with the new installation instead of being handed back here.
+      const touched = await client.query(
         `
           UPDATE device_installations
           SET last_seen_at = $2
           WHERE installation_id = $1
+            AND status = 'active'
         `,
         [installation.installation_id, now],
       );
+      if (touched.rowCount === 0) {
+        throw new UnauthorizedException('Встановлення не знайдено.');
+      }
 
       await this.persistPushToken(
         client,
@@ -180,6 +193,25 @@ export class InstallationsService {
     return result.rows[0];
   }
 
+  /**
+   * Serializes transactions that touch the same FCM token. The app can send two
+   * registrations with one token almost at once; without this both see "no token
+   * yet", and the second fails on the fcm_token unique index or on a deadlock.
+   * Transaction-scoped: released on COMMIT/ROLLBACK. Re-entrant within a transaction.
+   * Callers should take it before any row locks (first statement of the transaction).
+   */
+  private async lockPushToken(client: PoolClient, fcmToken: string | null | undefined) {
+    const normalizedToken = fcmToken?.trim();
+    if (!normalizedToken) {
+      return;
+    }
+
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+      [`device_push_tokens.fcm_token:${normalizedToken}`],
+    );
+  }
+
   private async persistPushToken(
     client: PoolClient,
     installationId: string,
@@ -191,6 +223,9 @@ export class InstallationsService {
       return;
     }
 
+    // No-op if the caller already holds it; guarantees the lock for any future caller.
+    await this.lockPushToken(client, normalizedToken);
+
     await client.query(
       `
         UPDATE device_push_tokens
@@ -201,9 +236,9 @@ export class InstallationsService {
       [installationId, normalizedToken],
     );
 
-    const existingTokenResult = await client.query<{ token_id: string; installation_id: string }>(
+    const existingTokenResult = await client.query<{ installation_id: string }>(
       `
-        SELECT token_id, installation_id
+        SELECT installation_id
         FROM device_push_tokens
         WHERE fcm_token = $1
         FOR UPDATE
@@ -211,65 +246,20 @@ export class InstallationsService {
       [normalizedToken],
     );
 
-    if (existingTokenResult.rowCount === 0) {
+    const oldInstallationId = existingTokenResult.rows[0]?.installation_id;
+    if (oldInstallationId && oldInstallationId !== installationId) {
+      // The FCM token is being reclaimed by a new installation (e.g. app reinstall).
+      // The FCM token physically belongs to a single device, so the subscriptions
+      // follow the token (an old installation may have android_id = NULL from before
+      // the column existed), and the old installation is marked replaced.
       await client.query(
         `
-          INSERT INTO device_push_tokens (
-            token_id,
-            installation_id,
-            fcm_token,
-            is_active,
-            last_seen_at,
-            last_success_at,
-            last_error_at,
-            last_error_code
-          ) VALUES ($1, $2, $3, TRUE, $4, NULL, NULL, NULL)
+          UPDATE subscriptions
+          SET installation_id = $1
+          WHERE installation_id = $2
         `,
-        [randomUUID(), installationId, normalizedToken, now],
+        [installationId, oldInstallationId],
       );
-
-      return;
-    }
-
-    const oldInstallationId = existingTokenResult.rows[0].installation_id;
-    if (oldInstallationId !== installationId) {
-      // The FCM token is being reclaimed by a new installation (e.g. app reinstall).
-      // Check if the old installation has the same android_id - if so, migrate subscriptions instead of deleting.
-      const oldInstallationResult = await client.query<{ android_id: string | null }>(
-        `SELECT android_id FROM device_installations WHERE installation_id = $1`,
-        [oldInstallationId],
-      );
-
-      const oldAndroidId = oldInstallationResult.rows[0]?.android_id;
-      const newInstallationResult = await client.query<{ android_id: string | null }>(
-        `SELECT android_id FROM device_installations WHERE installation_id = $1`,
-        [installationId],
-      );
-      const newAndroidId = newInstallationResult.rows[0]?.android_id;
-
-      // If android_id matches (both exist and are equal), migrate subscriptions to new installation
-      if (oldAndroidId && newAndroidId && oldAndroidId === newAndroidId) {
-        await client.query(
-          `
-            UPDATE subscriptions
-            SET installation_id = $1
-            WHERE installation_id = $2
-          `,
-          [installationId, oldInstallationId],
-        );
-      } else {
-        // Different or missing android_id: the FCM token physically belongs to a single
-        // device, so the subscriptions follow the token instead of being silently deleted
-        // (an old installation may have android_id = NULL from before the column existed).
-        await client.query(
-          `
-            UPDATE subscriptions
-            SET installation_id = $1
-            WHERE installation_id = $2
-          `,
-          [installationId, oldInstallationId],
-        );
-      }
 
       await client.query(
         `UPDATE device_installations SET status = 'replaced' WHERE installation_id = $1`,
@@ -277,17 +267,28 @@ export class InstallationsService {
       );
     }
 
+    // Upsert: even if the token row appeared after the SELECT above (a writer that
+    // bypassed the advisory lock), this does not fail on the fcm_token unique index.
     await client.query(
       `
-        UPDATE device_push_tokens
-        SET installation_id = $2,
+        INSERT INTO device_push_tokens (
+          token_id,
+          installation_id,
+          fcm_token,
+          is_active,
+          last_seen_at,
+          last_success_at,
+          last_error_at,
+          last_error_code
+        ) VALUES ($1, $2, $3, TRUE, $4, NULL, NULL, NULL)
+        ON CONFLICT (fcm_token) DO UPDATE
+        SET installation_id = EXCLUDED.installation_id,
             is_active = TRUE,
-            last_seen_at = $3,
+            last_seen_at = EXCLUDED.last_seen_at,
             last_error_at = NULL,
             last_error_code = NULL
-        WHERE token_id = $1
       `,
-      [existingTokenResult.rows[0].token_id, installationId, now],
+      [randomUUID(), installationId, normalizedToken, now],
     );
   }
 

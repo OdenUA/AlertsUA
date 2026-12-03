@@ -5,6 +5,8 @@ import android.os.Build
 import com.alertsua.app.BuildConfig
 import com.alertsua.app.map.ThreatLayersManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -333,11 +335,23 @@ class AlertsRepository(context: Context) {
     /**
      * Registers this device installation with the backend and stores the returned
      * installation_token. Safe to call multiple times – skips if already registered.
+     *
+     * Вызывается одновременно из MainActivity, AlertFirebaseService и экрана карты.
+     * Без общей блокировки два вызова почти одновременно видели «токена ещё нет»
+     * и слали два POST /installations с одним FCM-токеном. Mutex в companion общий
+     * для всех экземпляров репозитория: второй вызов ждёт первый и после него
+     * видит сохранённый installation_token.
      */
     suspend fun ensureInstallationRegistered(rawApiBaseUrl: String): Unit = withContext(Dispatchers.IO) {
         if (loadInstallationToken() != null) return@withContext
+        registrationMutex.withLock {
+            if (loadInstallationToken() != null) return@withContext
+            registerInstallation(rawApiBaseUrl)
+        }
+    }
 
-        val fcmToken = loadFcmToken() ?: return@withContext  // wait until FCM token is available
+    private fun registerInstallation(rawApiBaseUrl: String) {
+        val fcmToken = loadFcmToken() ?: return  // wait until FCM token is available
         val androidId = getAndroidId()
 
         val apiBaseUrl = normalizeApiBaseUrl(rawApiBaseUrl)
@@ -622,6 +636,9 @@ class AlertsRepository(context: Context) {
     }
 
     private companion object {
+        /** Одна регистрация установки за раз на весь процесс (см. ensureInstallationRegistered). */
+        val registrationMutex = Mutex()
+
         const val LEGACY_EMULATOR_API_BASE_URL = "http://10.0.2.2:43100/api/v1"
         const val PREFERENCES_NAME       = "alerts_ua_preferences"
         const val KEY_API_BASE_URL       = "api_base_url"
