@@ -51,8 +51,13 @@ const RETENTION_RULES: RetentionRule[] = [
     tsColumn: 'occurred_at',
     // threat_vectors.resolved_air_raid_event_id ссылается на события без
     // ON DELETE — такие события пропускаем (их немного: vectors архивируются
-    // ежедневно, ссылки остаются только на старые «разрешённые» события)
-    where: "NOT EXISTS (SELECT 1 FROM threat_vectors tv WHERE tv.resolved_air_raid_event_id = air_raid_events.event_id)",
+    // ежедневно, ссылки остаются только на старые «разрешённые» события).
+    // subscription_runtime_state хранит последние события подписки: в регионах
+    // без новых тревог они старше порога, а synchronizeRuntimeState берёт их
+    // как запасной event_id — поэтому сохраняем, а не обнуляем ссылку.
+    where: `NOT EXISTS (SELECT 1 FROM threat_vectors tv WHERE tv.resolved_air_raid_event_id = air_raid_events.event_id)
+      AND NOT EXISTS (SELECT 1 FROM subscription_runtime_state rs WHERE rs.last_start_event_id = air_raid_events.event_id)
+      AND NOT EXISTS (SELECT 1 FROM subscription_runtime_state rs WHERE rs.last_end_event_id = air_raid_events.event_id)`,
     retentionDaysEnv: 'RETENTION_EVENTS_DAYS',
     defaultDays: 90,
   },
@@ -62,7 +67,9 @@ const RETENTION_RULES: RetentionRule[] = [
     tsColumn: 'requested_at',
     // air_raid_events.source_cycle_id REFERENCES alert_poll_cycles без CASCADE:
     // цикл переживает удаление, пока на него ссылается событие (горизонт 90 дн)
-    where: "NOT EXISTS (SELECT 1 FROM air_raid_events e WHERE e.source_cycle_id = alert_poll_cycles.cycle_id)",
+    // или текущее состояние региона (статус может не меняться месяцами)
+    where: `NOT EXISTS (SELECT 1 FROM air_raid_events e WHERE e.source_cycle_id = alert_poll_cycles.cycle_id)
+      AND NOT EXISTS (SELECT 1 FROM air_raid_state_current sc WHERE sc.source_cycle_id = alert_poll_cycles.cycle_id)`,
     retentionDaysEnv: 'RETENTION_POLL_CYCLES_DAYS',
     defaultDays: 30,
   },
