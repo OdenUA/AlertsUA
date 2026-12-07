@@ -1,6 +1,7 @@
 package com.alertsua.app.notifications
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -23,6 +24,47 @@ class AlertFirebaseService : FirebaseMessagingService() {
 
         private var largeIconBitmap: Bitmap? = null
         private val dedupeLock = Any()
+
+        private const val TAG = "AlertsUaFirebase"
+
+        // Внутренний контракт FCM SDK (NotificationParams.isNotification):
+        // сообщение SDK показывает сам, если `gcm.n.e == "1"` (старый префикс
+        // `gcm.notification.`). Ключи сняты javap-ом с firebase-messaging 24.1.2.
+        private const val ACTION_FCM_RECEIVE = "com.google.android.c2dm.intent.RECEIVE"
+        private val NOTIFICATION_FLAG_KEYS = listOf("gcm.n.e", "gcm.notification.e")
+        private val NOTIFICATION_TITLE_KEYS = listOf("gcm.n.title", "gcm.notification.title")
+        private val NOTIFICATION_BODY_KEYS = listOf("gcm.n.body", "gcm.notification.body")
+        private const val DATA_TITLE = "title"
+        private const val DATA_BODY = "body"
+    }
+
+    /**
+     * Все пуши — через наш [onMessageReceived], и в фоне тоже (фикс звука).
+     *
+     * Сервер шлёт notification+data. Для такого сообщения в фоне FCM SDK
+     * рисует карточку сам, мимо [onMessageReceived], в fallback-канале
+     * «Miscellaneous» с системным звуком — выбранный звук/вибрация и
+     * дедупликация не применялись. Снимаем флаг `gcm.n.e` и переносим
+     * title/body в data: SDK считает сообщение data-only и отдаёт его в
+     * [onMessageReceived] (канал по настройкам, tag `alert_<subscription_id>`).
+     * Без извлечённого заголовка или при любом сбое интент уходит в SDK как есть.
+     */
+    override fun handleIntent(intent: Intent) {
+        runCatching {
+            if (intent.action == ACTION_FCM_RECEIVE) stripNotificationPayload(intent)
+        }.onFailure { Log.w(TAG, "notification payload rewrite failed", it) }
+        super.handleIntent(intent)
+    }
+
+    private fun stripNotificationPayload(intent: Intent) {
+        val extras = intent.extras ?: return
+        if (NOTIFICATION_FLAG_KEYS.none { extras.getString(it) == "1" }) return
+        val title = NOTIFICATION_TITLE_KEYS.firstNotNullOfOrNull { extras.getString(it) }
+        val body = NOTIFICATION_BODY_KEYS.firstNotNullOfOrNull { extras.getString(it) }
+        if (title == null && extras.getString(DATA_TITLE) == null) return
+        NOTIFICATION_FLAG_KEYS.forEach(intent::removeExtra)
+        if (title != null && !extras.containsKey(DATA_TITLE)) intent.putExtra(DATA_TITLE, title)
+        if (body != null && !extras.containsKey(DATA_BODY)) intent.putExtra(DATA_BODY, body)
     }
 
     private fun shouldShowNotification(
@@ -83,8 +125,13 @@ class AlertFirebaseService : FirebaseMessagingService() {
         val settingsManager = NotificationSettingsManager(this)
         settingsManager.ensureNotificationChannel()
 
-        val title = message.notification?.title ?: getString(R.string.push_title_start)
-        val body = message.notification?.body ?: getString(R.string.push_body_start)
+        // После handleIntent title/body лежат в data (notification == null).
+        val title = message.notification?.title
+            ?: message.data[DATA_TITLE]
+            ?: getString(R.string.push_title_start)
+        val body = message.notification?.body
+            ?: message.data[DATA_BODY]
+            ?: getString(R.string.push_body_start)
         val dispatchId = message.data["dispatch_id"]?.trim()?.takeIf { it.isNotEmpty() }
         val subscriptionId = message.data["subscription_id"]?.trim()?.takeIf { it.isNotEmpty() }
         val stateVersion = message.data["state_version"]?.trim()?.takeIf { it.isNotEmpty() }
