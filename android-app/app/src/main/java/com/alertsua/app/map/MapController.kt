@@ -2,9 +2,6 @@ package com.alertsua.app.map
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.RectF
 import com.alertsua.app.data.SubscriptionPin
 import com.google.gson.JsonObject
@@ -12,7 +9,9 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.iconSize
@@ -21,7 +20,6 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
-import kotlin.math.roundToInt
 
 class MapController {
     var onMapPageReady: (() -> Unit)? = null
@@ -88,6 +86,8 @@ class MapController {
         style.addLayer(SymbolLayer(LAYER_SUBSCRIPTION_PINS, SOURCE_SUBSCRIPTION_PINS).withProperties(
             iconImage(IMAGE_SUBSCRIPTION_PIN),
             iconSize(1.0f),
+            // Булавка указывает остриём на точку подписки.
+            iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             iconAllowOverlap(true),
             iconIgnorePlacement(true),
         ))
@@ -233,34 +233,9 @@ class MapController {
 
     // ── Marker bitmaps ───────────────────────────────────────────────────────
 
-    private fun dp(value: Float): Float = value * density
+    private fun createSubscriptionPinBitmap(): Bitmap = MapMarkerBitmaps.subscriptionPin(density)
 
-    private fun createSubscriptionPinBitmap(): Bitmap {
-        val sizePx = dp(16f).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val center = sizePx / 2f
-        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val blue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x19, 0x76, 0xd2) }
-        canvas.drawCircle(center, center, sizePx / 2f, white)
-        canvas.drawCircle(center, center, sizePx / 2f - dp(2f), blue)
-        canvas.drawCircle(center, center, dp(3f), white)
-        return bitmap
-    }
-
-    private fun createUserLocationBitmap(): Bitmap {
-        val sizePx = dp(22f).roundToInt().coerceAtLeast(1)
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val center = sizePx / 2f
-        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(64, 0x42, 0x85, 0xf4) }
-        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val blue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x42, 0x85, 0xf4) }
-        canvas.drawCircle(center, center, sizePx / 2f, halo)
-        canvas.drawCircle(center, center, dp(7f), white)
-        canvas.drawCircle(center, center, dp(5f), blue)
-        return bitmap
-    }
+    private fun createUserLocationBitmap(): Bitmap = MapMarkerBitmaps.userLocation(density)
 
     companion object {
         private const val SOURCE_SUBSCRIPTION_PINS = "src-subscription-pins"

@@ -1,6 +1,10 @@
 package com.alertsua.app.map
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -111,6 +116,18 @@ fun MapLegendSheet(darkMode: Boolean, onDismiss: () -> Unit) {
             LegendRow(
                 swatch = {
                     Icon(
+                        imageVector = Icons.Outlined.TouchApp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                },
+                title = stringResource(R.string.legend_tap_threat_title),
+                description = stringResource(R.string.legend_tap_threat_desc),
+            )
+            LegendRow(
+                swatch = {
+                    Icon(
                         imageVector = Icons.Filled.Warning,
                         contentDescription = null,
                         tint = Color(0xFFFF3B4E),
@@ -128,12 +145,12 @@ fun MapLegendSheet(darkMode: Boolean, onDismiss: () -> Unit) {
 
             LegendSection(stringResource(R.string.legend_section_markers))
             LegendRow(
-                swatch = { DotSwatch(Color(0xFF4285F4), halo = true) },
+                swatch = { MarkerSwatch(MapMarkerBitmaps::userLocation) },
                 title = stringResource(R.string.legend_my_location),
                 description = null,
             )
             LegendRow(
-                swatch = { DotSwatch(Color(0xFF1976D2), halo = false) },
+                swatch = { MarkerSwatch(MapMarkerBitmaps::subscriptionPin) },
                 title = stringResource(R.string.legend_subscription_pin),
                 description = null,
             )
@@ -223,14 +240,12 @@ private fun HatchSwatch(color: Color) {
     }
 }
 
+/** Тот же битмап, что рисуется на карте, — легенда не расходится с картой. */
 @Composable
-private fun DotSwatch(color: Color, halo: Boolean) {
-    Canvas(modifier = Modifier.size(24.dp)) {
-        val center = Offset(size.width / 2, size.height / 2)
-        if (halo) drawCircle(color = color.copy(alpha = 0.25f), radius = size.minDimension / 2, center = center)
-        drawCircle(color = Color.White, radius = size.minDimension * 0.32f, center = center)
-        drawCircle(color = color, radius = size.minDimension * 0.22f, center = center)
-    }
+private fun MarkerSwatch(factory: (density: Float) -> android.graphics.Bitmap) {
+    val density = LocalDensity.current.density
+    val bitmap = remember(density) { factory(density).asImageBitmap() }
+    Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Fit)
 }
 
 @Composable

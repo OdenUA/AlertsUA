@@ -131,6 +131,8 @@
     <string name="legend_uav_desc">Позначки з Telegram-каналів (див. «Шари загроз»); лінія — орієнтовний напрямок руху</string>
     <string name="legend_missile_title">Ракети</string>
     <string name="legend_kab_title">Керовані авіабомби (КАБ)</string>
+    <string name="legend_tap_threat_title">Натисніть на значок загрози</string>
+    <string name="legend_tap_threat_desc">Відкриється повідомлення з Telegram-каналу, звідки взято загрозу, і час його публікації</string>
     <string name="legend_critical_title">Критична загроза</string>
     <string name="legend_critical_desc">Балістика або тактична авіація. Натисніть на значок, щоб побачити деталі</string>
     <string name="legend_artillery_icon_title">Значок артобстрілу в області</string>
