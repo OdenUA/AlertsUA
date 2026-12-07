@@ -12,11 +12,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +79,7 @@ import com.alertsua.app.data.AlertsRepository
 import com.alertsua.app.data.THEME_MODE_DARK
 import com.alertsua.app.data.THEME_MODE_LIGHT
 import com.alertsua.app.map.CurrentAlertBannerState
+import com.alertsua.app.admob.AdManager
 import com.alertsua.app.admob.AdMobBanner as AdMobComposableBanner
 import com.alertsua.app.map.AlertMapScreen
 import com.alertsua.app.rateprompt.RatePromptManager
@@ -257,39 +264,32 @@ fun AlertsUaApp(
                 }
             },
         ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                // Статус тривоги у поточній громаді (по GPS) — первым, над рекламой:
-                // это главное, ради чего открывают приложение
+            // Статус тривоги у поточній громаді (по GPS) — первым, над рекламой:
+            // это главное, ради чего открывают приложение
+            val statusBlock: @Composable () -> Unit = {
                 CurrentAlertStatusBanner(
                     darkMode = darkMode,
                     onEnableLocation = { requestLocationPermission?.invoke() },
                     onOpenHromada = { CurrentAlertBannerState.openHromadaRequests++ },
                 )
                 StaleDataWarning()
-
-                // AdMob Banner —固定блок над картой
-                if (!isFullscreen) {
-                    AdMobComposableBanner(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                    )
-                }
-
-                // Карта + оверлейные элементы
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    val modifierWithPadding = if (isLandscape && !isFullscreen) {
-                        Modifier.padding(end = 56.dp)
-                    } else {
-                        Modifier
-                    }
-
+            }
+            val actionButtons: @Composable () -> Unit = {
+                MainActionButtons(
+                    activeChannelCount = activeThreatChannels.size,
+                    isFullscreen = isFullscreen,
+                    onLayers = { showLayersSheet = true },
+                    onHelp = { showFaqDialog = true },
+                    onDonate = { showDonateDialog = true },
+                    onSettings = { showSettingsScreen = true },
+                    onToggleFullscreen = { isFullscreen = !isFullscreen },
+                )
+            }
+            // Карта + оверлейные элементы — общая для обеих раскладок
+            val mapArea: @Composable (Modifier) -> Unit = { areaModifier ->
+                Box(modifier = areaModifier) {
                     AlertMapScreen(
-                        modifier = modifierWithPadding.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize(),
                         darkMode = darkMode,
                         refreshTrigger = refreshTrigger,
                         activeThreatChannels = activeThreatChannels,
@@ -297,32 +297,6 @@ fun AlertsUaApp(
                         requestLocationPermission = requestLocationPermission,
                         mapTopInsetDp = 0,
                     )
-
-                    if (isLandscape && !isFullscreen) {
-                        // В альбомной под рекламой и баннером статуса остаётся
-                        // ~225dp: 5 × 48dp не влезали. Зона нажатия 40dp (визуально
-                        // кнопка и так 40dp) → 200dp; verticalScroll — страховка
-                        // для совсем низких экранов, чтобы кнопки не сжимались.
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = 4.dp, top = 4.dp)
-                                .verticalScroll(rememberScrollState()),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-                            MainActionButtons(
-                                activeChannelCount = activeThreatChannels.size,
-                                isFullscreen = isFullscreen,
-                                onLayers = { showLayersSheet = true },
-                                onHelp = { showFaqDialog = true },
-                                onDonate = { showDonateDialog = true },
-                                onSettings = { showSettingsScreen = true },
-                                onToggleFullscreen = { isFullscreen = !isFullscreen },
-                            )
-                            }
-                        }
-                    }
 
                     if (isFullscreen) {
                         IconButton(
@@ -361,6 +335,82 @@ fun AlertsUaApp(
                             }
                         )
                     }
+                }
+            }
+
+            if (isLandscape && !isFullscreen) {
+                // Альбомная: сверху одна строка — слева статус тревоги, справа
+                // реклама (по половине ширины); ниже карта на всю ширину, у правого
+                // края — узкая панель с кнопками. Раньше статус и реклама шли двумя
+                // полосами на всю ширину и съедали ~40% и без того низкого экрана.
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            CurrentAlertStatusBanner(
+                                darkMode = darkMode,
+                                onEnableLocation = { requestLocationPermission?.invoke() },
+                                onOpenHromada = { CurrentAlertBannerState.openHromadaRequests++ },
+                            )
+                        }
+                        // Адаптивный баннер подбирается под фактическую ширину
+                        // своей половины (AdView фиксирует размер один раз).
+                        // Реклама отключена — статус занимает всю строку.
+                        if (!AdManager.areAdsDisabled(context)) {
+                            BoxWithConstraints(
+                                // Отступ справа — как у плашки статуса слева
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                AdMobComposableBanner(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    widthDp = maxWidth.value.toInt(),
+                                )
+                            }
+                        }
+                    }
+                    StaleDataWarning()
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        mapArea(Modifier.weight(1f).fillMaxHeight())
+                        // Кнопки — столбцом справа от карты. Прокрутка — страховка
+                        // для совсем низких экранов, чтобы кнопки не сжимались.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 4.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            actionButtons()
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    statusBlock()
+
+                    // AdMob Banner — фиксированный блок над картой
+                    if (!isFullscreen) {
+                        AdMobComposableBanner(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                        )
+                    }
+
+                    mapArea(Modifier.weight(1f).fillMaxWidth())
                 }
             }
 

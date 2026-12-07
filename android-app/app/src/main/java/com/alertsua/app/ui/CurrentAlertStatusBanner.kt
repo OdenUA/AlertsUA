@@ -406,6 +406,10 @@ private fun parseBackendInstantMs(raw: String): Long? {
 }
 
 // «23 хвилини» / «2 год 17 хв» / «1 день, 4 год 12 хв» — как в истории тревог.
+// Внутри длительности только неразрывные пробелы: в узкой боковой панели
+// (альбомная ориентация) она переносится целиком, а не «3 год / 53 хв».
+private const val NBSP = ' '
+
 private fun formatAlertDuration(activeFrom: String?, nowMs: Long): String? {
     if (activeFrom.isNullOrBlank()) return null
     val startMs = parseBackendInstantMs(activeFrom) ?: return null
@@ -415,16 +419,16 @@ private fun formatAlertDuration(activeFrom: String?, nowMs: Long): String? {
     val hours = (totalMinutes / 60) % 24
     val minutes = totalMinutes % 60
     return buildString {
-        if (days > 0) append(pluralUk(days, "день", "дні", "днів")).append(", ")
-        if (hours > 0) append(hours).append(" год ")
+        if (days > 0) append(pluralUk(days, "день", "дні", "днів")).append(',').append(NBSP)
+        if (hours > 0) append(hours).append(NBSP).append("год").append(NBSP)
         if (minutes > 0 || (days == 0L && hours == 0L)) {
             if (days == 0L && hours == 0L) {
                 append(pluralUk(minutes, "хвилина", "хвилини", "хвилин"))
             } else {
-                append(minutes).append(" хв")
+                append(minutes).append(NBSP).append("хв")
             }
         }
-    }.trim().trimEnd(',')
+    }.trim(' ', NBSP).trimEnd(',')
 }
 
 // Український множинний: 1 хвилина, 2–4 хвилини, 5+ хвилин (11–14 — множина)
@@ -437,5 +441,5 @@ private fun pluralUk(n: Long, one: String, few: String, many: String): String {
         mod10 in 2..4 -> few
         else -> many
     }
-    return "$n $word"
+    return "$n$NBSP$word"
 }

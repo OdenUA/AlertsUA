@@ -11,9 +11,16 @@ import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import androidx.compose.ui.viewinterop.AndroidView
 
+/**
+ * @param widthDp ширина, под которую подбирается адаптивный баннер. По умолчанию —
+ * вся ширина экрана; в альбомной ориентации баннер живёт в боковой панели и
+ * получает её ширину. Активити пересоздаётся при повороте, поэтому размер
+ * фиксируется один раз на жизнь AdView.
+ */
 @Composable
 fun AdMobBanner(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    widthDp: Int? = null,
 ) {
     val context = LocalContext.current
 
@@ -25,12 +32,12 @@ fun AdMobBanner(
 
     // AdView создаётся один раз и живёт независимо от рекомпозиций:
     // обновление карты, смена темы и т.п. на баннер не влияют.
-    // Размер — адаптивный на всю ширину экрана (вместо фиксированных 320dp).
-    val adView = remember {
+    // Размер — адаптивный под заданную ширину (по умолчанию — весь экран).
+    val adView = remember(widthDp) {
         Log.d("AdMob", "Creating AdView")
         val metrics = context.resources.displayMetrics
-        val widthDp = (metrics.widthPixels / metrics.density).toInt()
-        val adSize = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+        val adWidthDp = widthDp ?: (metrics.widthPixels / metrics.density).toInt()
+        val adSize = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
         AdView(context).apply {
             adUnitId = "ca-app-pub-7267693224424927/6615114075"
             setAdSize(adSize)
