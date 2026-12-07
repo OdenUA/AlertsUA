@@ -20,7 +20,20 @@ data class SubscriptionPin(
     val lat: Double,
     val lon: Double,
     val levelLabel: String? = null,
+    // Регион подписки (из ответа GET /subscriptions или resolve-point при
+    // подписке): по ним карточка региона понимает, что подписка уже есть,
+    // а настройки показывают список «Мої підписки».
+    val leafUid: Int? = null,
+    val raionUid: Int? = null,
+    val oblastUid: Int? = null,
+    val leafTitleUk: String? = null,
 )
+
+private fun JSONObject.optIntOrNull(key: String): Int? =
+    if (has(key) && !isNull(key)) optInt(key) else null
+
+private fun JSONObject.optStringOrNull(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key).ifBlank { null } else null
 
 data class OblastAlertHistoryItem(
     val regionTitleUk: String,
@@ -98,6 +111,10 @@ data class ResolvedPoint(
     val resolvedRegion: ResolvedRegion,
 )
 
+const val THEME_MODE_SYSTEM = "system"
+const val THEME_MODE_LIGHT = "light"
+const val THEME_MODE_DARK = "dark"
+
 class AlertsRepository(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
@@ -128,6 +145,23 @@ class AlertsRepository(context: Context) {
         } else {
             null
         }
+
+    /**
+     * Режим темы: "system" / "light" / "dark". Миграция: старое булево
+     * значение (явный выбор светлой/тёмной) превращается в light/dark,
+     * при чистой установке — "system".
+     */
+    fun loadThemeMode(): String =
+        preferences.getString(KEY_THEME_MODE, null)
+            ?: when (loadDarkModeEnabled()) {
+                true -> THEME_MODE_DARK
+                false -> THEME_MODE_LIGHT
+                null -> THEME_MODE_SYSTEM
+            }
+
+    fun saveThemeMode(mode: String) {
+        preferences.edit().putString(KEY_THEME_MODE, mode).apply()
+    }
 
     /** Сохранённый набор каналов-источников угроз (CSV); при первом запуске — только канал по умолчанию.
      *  Пустая строка — пользователь отключил все каналы, это тоже сохраняется. */
@@ -530,6 +564,10 @@ class AlertsRepository(context: Context) {
                     lat = obj.getDouble("latitude"),
                     lon = obj.getDouble("longitude"),
                     levelLabel = if (obj.isNull("label_user")) null else obj.optString("label_user").ifBlank { null },
+                    leafUid = obj.optIntOrNull("leaf_uid"),
+                    raionUid = obj.optIntOrNull("raion_uid"),
+                    oblastUid = obj.optIntOrNull("oblast_uid"),
+                    leafTitleUk = obj.optStringOrNull("leaf_title_uk"),
                 )
             }
         } finally {
@@ -568,6 +606,10 @@ class AlertsRepository(context: Context) {
                     lat = obj.getDouble("latitude"),
                     lon = obj.getDouble("longitude"),
                     levelLabel = if (obj.isNull("label_user")) null else obj.optString("label_user").ifBlank { null },
+                    leafUid = obj.optIntOrNull("leaf_uid"),
+                    raionUid = obj.optIntOrNull("raion_uid"),
+                    oblastUid = obj.optIntOrNull("oblast_uid"),
+                    leafTitleUk = obj.optStringOrNull("leaf_title_uk"),
                 )
             }
         } finally {
@@ -609,6 +651,10 @@ class AlertsRepository(context: Context) {
                     put("lat", pin.lat)
                     put("lon", pin.lon)
                     put("level_label", pin.levelLabel)
+                    put("leaf_uid", pin.leafUid)
+                    put("raion_uid", pin.raionUid)
+                    put("oblast_uid", pin.oblastUid)
+                    put("leaf_title_uk", pin.leafTitleUk)
                 })
             }
         }
@@ -630,6 +676,10 @@ class AlertsRepository(context: Context) {
                     } else {
                         null
                     },
+                    leafUid = obj.optIntOrNull("leaf_uid"),
+                    raionUid = obj.optIntOrNull("raion_uid"),
+                    oblastUid = obj.optIntOrNull("oblast_uid"),
+                    leafTitleUk = obj.optStringOrNull("leaf_title_uk"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -641,6 +691,7 @@ class AlertsRepository(context: Context) {
 
         const val LEGACY_EMULATOR_API_BASE_URL = "http://10.0.2.2:43100/api/v1"
         const val PREFERENCES_NAME       = "alerts_ua_preferences"
+        const val KEY_THEME_MODE         = "theme_mode"
         const val KEY_API_BASE_URL       = "api_base_url"
         const val KEY_DARK_MODE_ENABLED    = "dark_mode_enabled"
         const val KEY_THREAT_CHANNELS      = "threat_channels"

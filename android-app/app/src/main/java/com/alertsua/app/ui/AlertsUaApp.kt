@@ -34,6 +34,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -65,6 +70,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.alertsua.app.R
 import com.alertsua.app.data.AlertsRepository
+import com.alertsua.app.data.THEME_MODE_DARK
+import com.alertsua.app.data.THEME_MODE_LIGHT
+import com.alertsua.app.map.CurrentAlertBannerState
 import com.alertsua.app.admob.AdMobBanner as AdMobComposableBanner
 import com.alertsua.app.map.AlertMapScreen
 import com.alertsua.app.rateprompt.RatePromptManager
@@ -105,17 +113,13 @@ fun AlertsUaApp(
     }
     val configuration = LocalConfiguration.current
 
-    // Загружаем тему один раз: при первом запуске подхватываем системную,
-    // иначе используем сохранённую
-    var darkMode by rememberSaveable {
-        val savedTheme = repository.loadDarkModeEnabled()
-        if (savedTheme == null) {
-            // Первый запуск — сохраняем системную тему
-            repository.saveDarkModeEnabled(isSystemDark)
-            mutableStateOf(isSystemDark)
-        } else {
-            mutableStateOf(savedTheme)
-        }
+    // Режим темы: системная / светлая / тёмная (выбирается в настройках).
+    // Старое булево значение мигрирует в light/dark (AlertsRepository.loadThemeMode).
+    var themeMode by rememberSaveable { mutableStateOf(repository.loadThemeMode()) }
+    val darkMode = when (themeMode) {
+        THEME_MODE_DARK -> true
+        THEME_MODE_LIGHT -> false
+        else -> isSystemDark
     }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     // Выбранные каналы-источники угроз: восстанавливаем из SharedPreferences, при переключении — сохраняем
@@ -258,6 +262,15 @@ fun AlertsUaApp(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
+                // Статус тривоги у поточній громаді (по GPS) — первым, над рекламой:
+                // это главное, ради чего открывают приложение
+                CurrentAlertStatusBanner(
+                    darkMode = darkMode,
+                    onEnableLocation = { requestLocationPermission?.invoke() },
+                    onOpenHromada = { CurrentAlertBannerState.openHromadaRequests++ },
+                )
+                StaleDataWarning()
+
                 // AdMob Banner —固定блок над картой
                 if (!isFullscreen) {
                     AdMobComposableBanner(
@@ -266,12 +279,6 @@ fun AlertsUaApp(
                             .padding(vertical = 4.dp),
                     )
                 }
-
-                // Статус тривоги у поточній громаді (по GPS)
-                CurrentAlertStatusBanner(
-                    darkMode = darkMode,
-                    onEnableLocation = { requestLocationPermission?.invoke() },
-                )
 
                 // Карта + оверлейные элементы
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -384,10 +391,10 @@ fun AlertsUaApp(
         if (showSettingsScreen) {
             SettingsScreen(
                 onBack = { showSettingsScreen = false },
-                darkMode = darkMode,
-                onDarkModeChange = { enabled ->
-                    darkMode = enabled
-                    repository.saveDarkModeEnabled(enabled)
+                themeMode = themeMode,
+                onThemeModeChange = { mode ->
+                    themeMode = mode
+                    repository.saveThemeMode(mode)
                 },
             )
         }
@@ -398,7 +405,7 @@ fun AlertsUaApp(
 
 /**
  * Основные действия главного экрана — общие для нижней панели (портрет)
- * и столбца справа (альбомная ориентация).
+ * и столбца справа (альбомная ориентация). Долгое нажатие показывает подпись.
  */
 @Composable
 private fun MainActionButtons(
@@ -410,39 +417,52 @@ private fun MainActionButtons(
     onSettings: () -> Unit,
     onToggleFullscreen: () -> Unit,
 ) {
-    IconButton(onClick = onLayers) {
+    val layersLabel = stringResource(R.string.layers_button)
+    TooltipIconButton(label = layersLabel, onClick = onLayers) {
         Icon(
             // Все каналы выключены — перечёркнутые слои, чтобы было видно,
             // почему на карте нет позначок угроз
             imageVector = if (activeChannelCount == 0) Icons.Outlined.LayersClear else Icons.Outlined.Layers,
-            contentDescription = stringResource(R.string.layers_button),
+            contentDescription = layersLabel,
         )
     }
-    IconButton(onClick = onHelp) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
-            contentDescription = stringResource(R.string.help_faq),
-        )
+    val helpLabel = stringResource(R.string.help_faq)
+    TooltipIconButton(label = helpLabel, onClick = onHelp) {
+        Icon(imageVector = Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = helpLabel)
     }
-    IconButton(onClick = onDonate) {
+    val donateLabel = "Подякувати розробнику"
+    TooltipIconButton(label = donateLabel, onClick = onDonate) {
         Icon(
             imageVector = Icons.Outlined.FavoriteBorder,
-            contentDescription = "Подякувати розробнику",
+            contentDescription = donateLabel,
             tint = Color(0xFFE91E63),
         )
     }
-    IconButton(onClick = onSettings) {
-        Icon(
-            imageVector = Icons.Outlined.Settings,
-            contentDescription = stringResource(R.string.settings_title),
-        )
+    val settingsLabel = stringResource(R.string.settings_title)
+    TooltipIconButton(label = settingsLabel, onClick = onSettings) {
+        Icon(imageVector = Icons.Outlined.Settings, contentDescription = settingsLabel)
     }
-    IconButton(onClick = onToggleFullscreen) {
+    val fullscreenLabel = stringResource(if (isFullscreen) R.string.fullscreen_exit else R.string.fullscreen_enter)
+    TooltipIconButton(label = fullscreenLabel, onClick = onToggleFullscreen) {
         Icon(
             imageVector = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-            contentDescription = stringResource(
-                if (isFullscreen) R.string.fullscreen_exit else R.string.fullscreen_enter,
-            ),
+            contentDescription = fullscreenLabel,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TooltipIconButton(
+    label: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = onClick, content = content)
     }
 }

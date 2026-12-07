@@ -1,6 +1,19 @@
 package com.alertsua.app.map
 
 import android.Manifest
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -178,11 +191,16 @@ fun AlertMapScreen(
     // ── Critical threat indicator state (ballistic / tactical aviation) ────
     var criticalThreats by remember { mutableStateOf<List<ThreatInfo>>(emptyList()) }
 
+    // ── Legend sheet ────────────────────────────────────────────────────────
+    var showLegend by rememberSaveable { mutableStateOf(false) }
+
     // ── Subscription pin list (persisted) ────────────────────────────────────
+    // Общий с настройками список (SubscriptionStore): отписка в «Мої підписки»
+    // сразу убирает маркер с карты.
     val subscriptionPins = remember {
-        val pins = repository.loadSubscriptionPins()
-        android.util.Log.d("AlertMapScreen", "Loaded ${pins.size} subscription pins from repository")
-        mutableStateListOf<SubscriptionPin>().also { it.addAll(pins) }
+        SubscriptionStore.ensureLoaded(repository)
+        android.util.Log.d("AlertMapScreen", "Loaded ${SubscriptionStore.pins.size} subscription pins from repository")
+        SubscriptionStore.pins
     }
 
     // ── Map controller ───────────────────────────────────────────────────────
@@ -198,14 +216,18 @@ fun AlertMapScreen(
                 longitude = selectedLon,
                 levelLabel = selectedLevel.apiLabel,
             )
+            val region = resolvedPoint?.resolvedRegion
             val pin = SubscriptionPin(
                 subscriptionId = subscriptionId,
                 lat = selectedLat,
                 lon = selectedLon,
                 levelLabel = selectedLevel.apiLabel,
+                leafUid = region?.leafUid,
+                raionUid = region?.raionUid,
+                oblastUid = region?.oblastUid,
+                leafTitleUk = region?.hromadaTitleUk,
             )
-            subscriptionPins.add(pin)
-            repository.saveSubscriptionPins(subscriptionPins)
+            SubscriptionStore.add(repository, pin)
             mapController.addSubscriptionMarker(pin.lat, pin.lon, pin.subscriptionId)
             snackbarHostState.showSnackbar(context.getString(R.string.subscribe_success))
             showBottomSheet = false
@@ -226,12 +248,7 @@ fun AlertMapScreen(
         try {
             val subscriptionId = activeSubscriptionId
                 ?: throw IllegalStateException("NO_ACTIVE_SUBSCRIPTION")
-            val tappedPin = subscriptionPins.find { it.subscriptionId == subscriptionId }
-            repository.deleteSubscription(activeApiBaseUrl, subscriptionId)
-            if (tappedPin != null) {
-                subscriptionPins.remove(tappedPin)
-                repository.saveSubscriptionPins(subscriptionPins)
-            }
+            SubscriptionStore.unsubscribe(repository, activeApiBaseUrl, subscriptionId)
             mapController.removeSubscriptionMarker(subscriptionId)
             snackbarHostState.showSnackbar(context.getString(R.string.unsubscribe_success))
             showBottomSheet = false
@@ -456,9 +473,10 @@ fun AlertMapScreen(
                     lat = lat,
                     lon = lon,
                     levelLabel = "hromada",
+                    leafUid = CurrentAlertBannerState.leafUid,
+                    leafTitleUk = resolvedHromada,
                 )
-                subscriptionPins.add(pin)
-                repository.saveSubscriptionPins(subscriptionPins)
+                SubscriptionStore.add(repository, pin)
                 mapController.addSubscriptionMarker(pin.lat, pin.lon, pin.subscriptionId)
                 snackbarHostState.showSnackbar(context.getString(R.string.subscribe_success))
             } catch (e: Exception) {
@@ -638,9 +656,7 @@ fun AlertMapScreen(
             remotePins = runCatching { repository.fetchSubscriptions(activeApiBaseUrl) }.getOrNull()
         }
         if (!remotePins.isNullOrEmpty()) {
-            subscriptionPins.clear()
-            subscriptionPins.addAll(remotePins)
-            repository.saveSubscriptionPins(remotePins)
+            SubscriptionStore.replaceAll(repository, remotePins)
             android.util.Log.d("AlertMapScreen", "Loaded ${remotePins.size} subscriptions from server")
         } else {
             android.util.Log.d("AlertMapScreen", "No subscriptions found on server")
@@ -650,8 +666,11 @@ fun AlertMapScreen(
 
     // Place / replace all markers whenever the pin list or map readiness changes.
     // Маркеры восстанавливаются одним JS-вызовом вместо IPC-вызова на каждый пин.
-    LaunchedEffect(subscriptionPins.size, mapPageReady) {
-        if (mapPageReady && subscriptionPins.isNotEmpty()) {
+    // Ключ — набор id: так маркеры обновляются и при отписке из настроек
+    // (в т.ч. когда список становится пустым).
+    val subscriptionIds = subscriptionPins.map { it.subscriptionId }
+    LaunchedEffect(subscriptionIds, mapPageReady) {
+        if (mapPageReady) {
             mapController.restoreSubscriptionMarkers(subscriptionPins.toList())
         }
     }
@@ -683,6 +702,16 @@ fun AlertMapScreen(
                     resolvedPoint = repository.resolvePoint(activeApiBaseUrl, latitude, longitude)
                     val region = resolvedPoint?.resolvedRegion
                     android.util.Log.d("AlertMap", "Resolved: hromada=${region?.hromadaTitleUk}, oblastUid=${region?.oblastUid}")
+                    // Регион уже покрыт подпиской — показываем её и «Відписатися»,
+                    // а не повторное предложение подписаться
+                    val existing = region?.let { r ->
+                        subscriptionPins.firstOrNull { it.covers(r.leafUid, r.raionUid, r.oblastUid) }
+                    }
+                    if (existing != null) {
+                        actionMode = SheetActionMode.UNSUBSCRIBE
+                        activeSubscriptionId = existing.subscriptionId
+                        selectedLevel = levelFromApiLabel(existing.levelLabel) ?: SubscriptionLevel.HROMADA
+                    }
                     android.util.Log.d("AlertMap", "History: active=${region?.oblastHistory?.active?.size}, today=${region?.oblastHistory?.today?.size}")
                 } catch (error: Exception) {
                     android.util.Log.e("AlertMap", "Error: ${error.message}", error)
@@ -761,6 +790,15 @@ fun AlertMapScreen(
         }
     }
 
+    // Нажатие на баннер статуса: центрируем карту на своей громаде и открываем
+    // её карточку (как тап по карте в этой точке)
+    LaunchedEffect(CurrentAlertBannerState.openHromadaRequests) {
+        if (CurrentAlertBannerState.openHromadaRequests == 0) return@LaunchedEffect
+        val point = resolvedLocationPoint ?: return@LaunchedEffect
+        mapController.setUserLocation(point.first, point.second, center = true)
+        mapController.onPointSelected(point.first, point.second)
+    }
+
     // ── Location subscription dialog ────────────────────────────────────────────
     if (showLocationPrompt && resolvedHromada != null) {
         val hromada = resolvedHromada!!
@@ -803,11 +841,15 @@ fun AlertMapScreen(
         }
 
         MapControlsOverlay(
-            darkMode = darkMode,
             onZoomIn = { mapController.zoomIn() },
             onZoomOut = { mapController.zoomOut() },
             onLocate = { mapController.onLocateButtonTapped() },
+            onLegend = { showLegend = true },
         )
+
+        if (showLegend) {
+            MapLegendSheet(darkMode = darkMode, onDismiss = { showLegend = false })
+        }
 
         SnackbarHost(
             hostState = snackbarHostState,
@@ -860,77 +902,60 @@ fun AlertMapScreen(
 
 @Composable
 private fun MapControlsOverlay(
-    darkMode: Boolean,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onLocate: () -> Unit,
+    onLegend: () -> Unit,
 ) {
-    val containerColor = if (darkMode) Color(0xF014202C) else Color(0xE6FFFFFF)
-    val contentColor = if (darkMode) Color(0xFFB8CFDA) else Color(0xFF1C3040)
-    val borderColor = if (darkMode) Color(0xFF2A4258) else Color(0xFFCCCCCC)
-    val buttonShape = RoundedCornerShape(3.dp)
-
+    // Material-кнопки вместо веб-стиля Leaflet. Отступ снизу — чтобы не
+    // перекрывать логотип/атрибуцию MapLibre в левом нижнем углу.
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        Surface(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 15.dp, bottom = 20.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(containerColor)
-                .padding(5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+                .padding(start = 12.dp, bottom = 32.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 3.dp,
         ) {
-            MapControlButton(darkMode = darkMode, borderColor = borderColor, contentColor = contentColor, shape = buttonShape, onClick = onZoomIn) {
-                Text(text = "+", color = contentColor, fontSize = 20.sp)
-            }
-            MapControlButton(darkMode = darkMode, borderColor = borderColor, contentColor = contentColor, shape = buttonShape, onClick = onZoomOut) {
-                Text(text = "−", color = contentColor, fontSize = 20.sp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = onZoomIn) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.map_zoom_in))
+                }
+                HorizontalDivider(
+                    modifier = Modifier.width(28.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                IconButton(onClick = onZoomOut) {
+                    Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.map_zoom_out))
+                }
             }
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 15.dp, bottom = 20.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(containerColor)
-                .padding(5.dp),
+                .padding(end = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            MapControlButton(darkMode = darkMode, borderColor = borderColor, contentColor = contentColor, shape = buttonShape, onClick = onLocate) {
-                Icon(
-                    imageVector = Icons.Filled.MyLocation,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp),
-                )
+            SmallFloatingActionButton(
+                onClick = onLegend,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ) {
+                Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.legend_title))
+            }
+            SmallFloatingActionButton(
+                onClick = onLocate,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.primary,
+            ) {
+                Icon(Icons.Filled.MyLocation, contentDescription = stringResource(R.string.map_my_location))
             }
         }
     }
 }
-
-@Composable
-private fun MapControlButton(
-    darkMode: Boolean,
-    borderColor: Color,
-    contentColor: Color,
-    shape: RoundedCornerShape,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(shape)
-            .background(if (darkMode) Color(0xF014202C) else Color.White)
-            .border(1.dp, borderColor, shape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
-// ─── Pulsating critical threat indicator ─────────────────────────────────────
 
 @Composable
 private fun CriticalThreatIndicator(
@@ -1047,67 +1072,76 @@ private fun AlertBottomSheetContent(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         // ── Subscription section ─────────────────────────────────────────────
-        Text(
-            text = stringResource(R.string.subscribe_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Column(Modifier.selectableGroup()) {
-            SubscriptionLevel.entries.forEach { level ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .selectable(
-                            selected = (selectedLevel == level),
-                            onClick = { onLevelSelected(level) },
-                            enabled = isLevelSelectionEnabled,
-                            role = Role.RadioButton,
-                        )
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(
-                        selected = (selectedLevel == level),
-                        onClick = null,
-                        enabled = isLevelSelectionEnabled,
+        // isActionDestructive == режим отписки: регион уже покрыт подпиской
+        // (тап по маркеру или по любой точке внутри подписанного региона)
+        if (isActionDestructive) {
+            ExistingSubscriptionCard(level = selectedLevel)
+            OutlinedButton(
+                onClick = onPrimaryAction,
+                enabled = !isActionInProgress,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+            ) {
+                if (isActionInProgress) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(level.labelRes),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (isLevelSelectionEnabled) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                } else {
+                    Text(text = stringResource(actionLabelRes))
                 }
             }
-        }
+        } else {
+            Text(
+                text = stringResource(R.string.subscribe_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-        Button(
-            onClick = onPrimaryAction,
-            enabled = !isActionInProgress,
-            modifier = Modifier.fillMaxWidth(),
-            colors = if (isActionDestructive) {
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            } else {
-                ButtonDefaults.buttonColors()
-            },
-        ) {
-            if (isActionInProgress) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = if (isActionDestructive) {
-                        MaterialTheme.colorScheme.onError
-                    } else {
-                        MaterialTheme.colorScheme.onPrimary
-                    },
-                )
-            } else {
-                Text(text = stringResource(actionLabelRes))
+            Column(Modifier.selectableGroup()) {
+                SubscriptionLevel.entries.forEach { level ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = (selectedLevel == level),
+                                onClick = { onLevelSelected(level) },
+                                enabled = isLevelSelectionEnabled,
+                                role = Role.RadioButton,
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = (selectedLevel == level),
+                            onClick = null,
+                            enabled = isLevelSelectionEnabled,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(level.labelRes),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onPrimaryAction,
+                enabled = !isActionInProgress,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (isActionInProgress) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text(text = stringResource(actionLabelRes))
+                }
             }
         }
 
@@ -1115,6 +1149,44 @@ private fun AlertBottomSheetContent(
         if (region.oblastUid != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             OblastHistorySection(history = region.oblastHistory)
+        }
+    }
+}
+
+@Composable
+private fun ExistingSubscriptionCard(level: SubscriptionLevel) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accent.copy(alpha = 0.10f))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.NotificationsActive,
+            contentDescription = null,
+            tint = accent,
+        )
+        Column {
+            Text(
+                text = stringResource(R.string.subscribed_title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(
+                    when (level) {
+                        SubscriptionLevel.HROMADA -> R.string.subscribed_scope_hromada
+                        SubscriptionLevel.RAION -> R.string.subscribed_scope_raion
+                        SubscriptionLevel.OBLAST -> R.string.subscribed_scope_oblast
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1255,7 +1327,7 @@ private fun formatAlertTiming(isoTimestamp: String): String {
         val now = Instant.now().atZone(zone)
         val startPart = formatAlertStartLabel(start, now)
         val durationPart = formatDurationCompact(start.toInstant(), null)
-        "$startPart Триває вже $durationPart"
+        "$startPart · триває $durationPart"
     } catch (_: Exception) {
         isoTimestamp
     }
@@ -1325,70 +1397,73 @@ private fun HistoryGroup(
     }
 }
 
-private fun alertTypeCardColor(alertType: String?, isActive: Boolean): Color = when {
-    !isActive -> Color(0xFF585D64)
-    alertType == "artillery_shelling" -> Color(0xFFB35800)
-    alertType == "urban_fights"       -> Color(0xFF3A2D88)
-    else                               -> Color(0xFF762B2D)
-}
-
-private fun alertTypeBadgeColor(alertType: String?): Color = when (alertType) {
-    "artillery_shelling" -> Color(0xFF7A3A00)
-    "urban_fights"       -> Color(0xFF2A1F6A)
-    else                  -> Color(0xFF5A1F21)
+// Акцент карточки по типу тривоги — те же оттенки, что у заливок карты
+private fun alertTypeAccent(alertType: String?): Color = when (alertType) {
+    "artillery_shelling" -> Color(0xFFE07B00)
+    "urban_fights"       -> Color(0xFF7B2CBF)
+    else                  -> Color(0xFFD7263D)
 }
 
 @Composable
 private fun AggregatedRaionCard(
     item: OblastAlertHistoryItem,
 ) {
-    val background = alertTypeCardColor(item.alertType, isActive = item.isActive)
-    val titleColor = Color(0xFFE9EDF2)
-
-    // Формируем временную метку с использованием явного флага isActive
-    val timeLabel = if (item.isActive) {
-        // Активная тревога: затраченное время от начала (настоящее время)
-        val timeDesc = formatHistoryPointInTime(item.startedAt)
-        val duration = formatDurationCompact(item.startedAt, null)
-        "$timeDesc Триває вже $duration"
+    // Стиль как у баннера статуса: светлая подложка с оттенком типа тревоги
+    // и цветная полоса слева. Завершённые — нейтральные.
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val accent = if (item.isActive) alertTypeAccent(item.alertType) else MaterialTheme.colorScheme.outline
+    val container = if (item.isActive) {
+        accent.copy(alpha = if (isDark) 0.18f else 0.08f).compositeOver(MaterialTheme.colorScheme.surface)
     } else {
-        // Завершённая тревога: начало + затраченное время (прошлое время)
-        val timeDesc = formatHistoryPointInTime(item.startedAt)
-        val duration = formatDurationCompact(item.startedAt, item.endedAt)
-        "$timeDesc Тривала $duration"
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = background),
+    val timeDesc = formatHistoryPointInTime(item.startedAt)
+    val timeLabel = if (item.isActive) {
+        "$timeDesc · триває ${formatDurationCompact(item.startedAt, null)}"
+    } else {
+        "$timeDesc · тривала ${formatDurationCompact(item.startedAt, item.endedAt)}"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(12.dp))
+            .background(container),
     ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(accent),
+        )
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = item.regionTitleUk,
                 style = MaterialTheme.typography.bodyMedium,
-                color = titleColor,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = timeLabel,
                 style = MaterialTheme.typography.bodySmall,
-                color = titleColor,
-                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (item.alertType != null) {
-                AlertTypeIcon(alertType = item.alertType)
+                AlertTypeIcon(alertType = item.alertType, isActive = item.isActive)
             }
         }
     }
 }
 
 @Composable
-private fun AlertTypeIcon(alertType: String) {
+private fun AlertTypeIcon(alertType: String, isActive: Boolean) {
     val assetPath = when (alertType) {
         "air_raid"           -> "map/icons/air-raid.png"
         "artillery_shelling" -> "map/icons/artillery-shelling.png"
@@ -1401,26 +1476,26 @@ private fun AlertTypeIcon(alertType: String) {
         "urban_fights"       -> "Загроза вуличних боїв"
         else                  -> "Тривога"
     }
-    val badgeBg = alertTypeBadgeColor(alertType)
+    val accent = alertTypeAccent(alertType)
 
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(badgeBg)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.padding(top = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             model = "file:///android_asset/$assetPath",
-            contentDescription = label,
-            modifier = Modifier.size(16.dp),
+            contentDescription = null,
+            modifier = Modifier
+                .size(16.dp)
+                .graphicsLayer { alpha = if (isActive) 1f else 0.6f },
             contentScale = ContentScale.Fit,
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFE9EDF2),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isActive) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
         )
     }
 }
@@ -1455,19 +1530,17 @@ private fun formatDurationCompact(startInstant: Instant, endInstant: Instant?): 
     val minutes = totalMinutes % 60
 
     return buildString {
+        // «1 день, 3 год 5 хв» / «14 хв» — с пробелами, как в баннере статуса
         if (days > 0) {
-            append(days)
-            append(dayWord(days))
+            append(days).append(' ').append(dayWord(days))
             if (hours > 0 || minutes > 0) append(", ")
         }
         if (hours > 0) {
-            append(hours)
-            append("год")
+            append(hours).append(" год")
             if (minutes > 0) append(' ')
         }
         if (minutes > 0 || (days == 0L && hours == 0L)) {
-            append(minutes)
-            append("хв")
+            append(minutes).append(" хв")
         }
     }
 }
@@ -1489,7 +1562,7 @@ private fun formatAlertStartLabel(start: java.time.ZonedDateTime, now: java.time
 
     return when {
         start.toLocalDate() == now.toLocalDate() -> "Сьогодні, ${start.format(timeFormatter)}"
-        start.toLocalDate() == now.toLocalDate().minusDays(1) -> "Вчора ${start.format(timeFormatter)}"
+        start.toLocalDate() == now.toLocalDate().minusDays(1) -> "Вчора, ${start.format(timeFormatter)}"
         else -> start.format(dateFormatter)
     }
 }

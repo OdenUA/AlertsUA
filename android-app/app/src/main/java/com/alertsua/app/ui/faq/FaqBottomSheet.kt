@@ -1,5 +1,11 @@
 package com.alertsua.app.ui.faq
 
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,10 +79,11 @@ fun FaqBottomSheet(
         ),
         FAQItem(
             question = "Що означають кнопки у додатку?",
-            answer = "![tg.png](tg.png) - Показує шар загроз з телеграм-каналу «Повітряні сили ЗСУ».\n" +
-                    "![radar.png](radar.png) - Показує шар загроз з телеграм-каналу War Monitor.\n" +
-                    "![rozvidka.png](rozvidka.png) - Показує шар загроз з телеграм-каналу «Розвідка Неба».\n" +
-                    "Канали можна вмикати та вимикати в будь-якій комбінації: натискання на кнопку перемикає канал, а повторне натискання приховує його загрози.\n" +
+            answer = "![layers.png](layers.png) - Шари загроз: вибір Telegram-каналів, з яких на мапі показуються загрози, час останнього оновлення даних і кнопка «Оновити».\n" +
+                    "![tg.png](tg.png) - Канал «Повітряні сили ЗСУ».\n" +
+                    "![radar.png](radar.png) - Канал War Monitor.\n" +
+                    "![rozvidka.png](rozvidka.png) - Канал «Розвідка Неба».\n" +
+                    "Канали можна вмикати та вимикати в будь-якій комбінації.\n" +
                     "Якщо з'явиться інформація про переміщення БпЛА чи ракет у цих телеграм-каналах, на мапі автоматично з'явиться іконка загрози та приблизний напрямок руху.\n" +
                     "Натиснувши на іконку загрози, можна побачити повідомлення з телеграм-каналу-джерела щодо цієї загрози \n" +
                     "Зверніть увагу, що дані про рух об'єктів є орієнтовними та надходять із певною затримкою, без деталізації. \n" +
@@ -85,10 +92,11 @@ fun FaqBottomSheet(
                     "Через це ми не можемо гарантувати стовідсоткову достовірність і відповідність інформації реальній ситуації.\n" +
                     "Ми постійно працюємо над удосконаленням системи, з метою зменшення можливих неточностей і покращення якості наданої інформації.\n" +
                     "❗Не використовуйте цю інформацію для прийняття рішень, пов'язаних з особистою безпекою.\n" +
-                    "![refresh.png](refresh.png) - Примусове оновлення даних\n" +
-                    "![map.png](map.png) - Перехід на спрощену мапу. Спрощений варіант відображає лише повітряні тривоги на рівні районів, проте значно швидше працює і сумісний з більшою кількістю телефонів.\n" +
-                    "![theme.png](theme.png) - Зміна теми додатку: Світла/Темна\n" +
-                    "![fullscreen.png](fullscreen.png) - Повноекранний режим"
+                    "![help.png](help.png) - Довідка (цей розділ)\n" +
+                    "![heart.png](heart.png) - Подякувати розробнику\n" +
+                    "![settings.png](settings.png) - Налаштування: мої підписки, звук і вібрація сповіщень, тема (системна / світла / темна), дозволи\n" +
+                    "![fullscreen.png](fullscreen.png) - Повноекранний режим\n" +
+                    "![legend.png](legend.png) - Позначення на мапі: що означають кольори, контури та значки"
         ),
         FAQItem(
             question = "Подякувати розробнику",
@@ -297,147 +305,7 @@ private fun FAQItemView(
                 parts.forEach { line ->
                     if (line.isNotEmpty()) {
                         when {
-                            line.contains("tg.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    // Используем оригинальную tg.png иконку
-                                    Icon(
-                                        painter = painterResource(R.drawable.tg),
-                                        contentDescription = "Загрози з каналу «Повітряні сили ЗСУ»",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = Color.Unspecified // отключаем tint для PNG
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Загрози з каналу «Повітряні сили ЗСУ»",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("radar.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_threat_layers_war_monitor),
-                                        contentDescription = "Загрози з каналу War Monitor",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = Color.Unspecified // отключаем tint для PNG
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Загрози з каналу War Monitor",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("rozvidka.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_threat_layers_rozvidkaneba),
-                                        contentDescription = "Загрози з каналу «Розвідка Неба»",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = Color.Unspecified
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Загрози з каналу «Розвідка Неба»",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("refresh.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.refresh),
-                                        contentDescription = "Оновлення даних",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Примусове оновлення даних",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("map.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.map),
-                                        contentDescription = "Спрощена мапа",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Перехід на спрощену мапу",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("theme.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.theme),
-                                        contentDescription = "Зміна теми",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Зміна теми додатку: Світла/Темна",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
-                            line.contains("fullscreen.png") -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.fullscreen),
-                                        contentDescription = "Повноекранний режим",
-                                        modifier = Modifier.size(24.dp),
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(12.dp))
-                                    Text(
-                                        text = "• Повноекранний режим",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 26.sp
-                                    )
-                                }
-                            }
+                            faqIconLine(line) != null -> FaqIconRow(faqIconLine(line)!!)
                             line == "Жовтий рівень тривоги" -> {
                                 Text(
                                     text = line,
@@ -619,4 +487,63 @@ private fun DonateContent() {
             .clip(RoundedCornerShape(12.dp))
             .clickable { openDonateUrl(context) }
     )
+}
+
+/** Строка ответа FAQ вида «![x.png](x.png) - текст» → значок + текст. */
+private class FaqIconLine(
+    val vector: ImageVector? = null,
+    val drawableRes: Int? = null,
+    val tint: Color?,
+    val text: String,
+)
+
+@Composable
+private fun faqIconLine(line: String): FaqIconLine? {
+    val marker = Regex("""!\[([a-z]+)\.png]\([a-z]+\.png\)""").find(line) ?: return null
+    // Значок сам служит маркером списка — «•» перед текстом не нужен.
+    val text = line.substring(marker.range.last + 1).trimStart(' ', '-', '—', '•').trim()
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    return when (marker.groupValues[1]) {
+        "tg" -> FaqIconLine(drawableRes = R.drawable.tg, tint = null, text = text)
+        "radar" -> FaqIconLine(drawableRes = R.drawable.ic_threat_layers_war_monitor, tint = null, text = text)
+        "rozvidka" -> FaqIconLine(drawableRes = R.drawable.ic_threat_layers_rozvidkaneba, tint = null, text = text)
+        "layers" -> FaqIconLine(vector = Icons.Outlined.Layers, tint = onSurface, text = text)
+        "help" -> FaqIconLine(vector = Icons.AutoMirrored.Outlined.HelpOutline, tint = onSurface, text = text)
+        "heart" -> FaqIconLine(vector = Icons.Outlined.FavoriteBorder, tint = Color(0xFFE91E63), text = text)
+        "settings" -> FaqIconLine(vector = Icons.Outlined.Settings, tint = onSurface, text = text)
+        "fullscreen" -> FaqIconLine(vector = Icons.Outlined.Fullscreen, tint = onSurface, text = text)
+        "legend" -> FaqIconLine(vector = Icons.Outlined.Info, tint = primary, text = text)
+        else -> null
+    }
+}
+
+@Composable
+private fun FaqIconRow(item: FaqIconLine) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        // Значок по первой строке текста (lineHeight 26sp ≈ 24dp + 1dp сверху).
+        val iconModifier = Modifier.padding(top = 1.dp).size(24.dp)
+        val tint = item.tint ?: Color.Unspecified
+        when {
+            item.vector != null -> Icon(item.vector, contentDescription = null, modifier = iconModifier, tint = tint)
+            item.drawableRes != null -> Icon(
+                painter = painterResource(item.drawableRes),
+                contentDescription = null,
+                modifier = iconModifier,
+                tint = tint,
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = item.text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 26.sp,
+        )
+    }
 }

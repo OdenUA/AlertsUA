@@ -1,6 +1,7 @@
 package com.alertsua.app.map
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -22,4 +23,6 @@ object CurrentAlertBannerState {
     var activeFrom by mutableStateOf<String?>(null)
     /** Wall-clock время последней успешной сверки статусов с сервером (null — ещё не было). */
     var statusesUpdatedAtMs by mutableStateOf<Long?>(null)
+    /** Счётчик нажатий на баннер: AlertMapScreen центрирует карту на громаде и открывает её карточку. */
+    var openHromadaRequests by mutableIntStateOf(0)
 }

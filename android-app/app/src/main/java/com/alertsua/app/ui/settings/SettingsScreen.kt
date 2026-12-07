@@ -1,6 +1,29 @@
 package com.alertsua.app.ui.settings
 
 import android.Manifest
+import android.widget.Toast
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import com.alertsua.app.data.AlertsRepository
+import com.alertsua.app.data.SubscriptionPin
+import com.alertsua.app.data.THEME_MODE_DARK
+import com.alertsua.app.data.THEME_MODE_LIGHT
+import com.alertsua.app.data.THEME_MODE_SYSTEM
+import com.alertsua.app.map.SubscriptionStore
+import com.alertsua.app.map.SubscriptionScope
+import com.alertsua.app.map.scope
+import kotlinx.coroutines.launch
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -61,8 +84,8 @@ import com.alertsua.app.notifications.NotificationSettingsManager
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
-    darkMode: Boolean,
-    onDarkModeChange: (Boolean) -> Unit,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -82,6 +105,10 @@ fun SettingsScreen(
         mutableStateOf(settingsManager.isVibrationEnabled())
     }
     var showSoundDialog by remember { mutableStateOf(false) }
+    val repository = remember(context) { AlertsRepository(context) }
+    val coroutineScope = rememberCoroutineScope()
+    var pendingUnsubscribe by remember { mutableStateOf<SubscriptionPin?>(null) }
+    var unsubscribing by remember { mutableStateOf(false) }
 
     var notificationsGranted by remember { mutableStateOf(context.hasNotificationsPermission()) }
     var locationGranted by remember {
@@ -144,121 +171,98 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
         ) {
-            Text(
-                text = "Сповіщення",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            NotificationSoundItem(
-                currentSoundKey = currentSoundKey,
-                customSoundName = customSoundName,
-                onSoundSelected = {
-                    showSoundDialog = true
-                },
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            VibrationSettingItem(
-                vibrationEnabled = vibrationEnabled,
-                onVibrationChanged = { enabled ->
-                    vibrationEnabled = enabled
-                    settingsManager.setVibrationEnabled(enabled)
-                },
-            )
-
-            Text(
-                text = stringResource(R.string.settings_appearance_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            // Тема переехала сюда с нижней панели главного экрана
-            SwitchSettingItem(
-                title = stringResource(R.string.settings_dark_theme),
-                checked = darkMode,
-                onCheckedChange = onDarkModeChange,
-            )
-
-            Text(
-                text = stringResource(R.string.permissions_section_title),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            PermissionSettingItem(
-                title = stringResource(R.string.permission_notifications_title),
-                granted = notificationsGranted,
-                onRequestClick = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                },
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            PermissionSettingItem(
-                title = stringResource(R.string.permission_location_title),
-                granted = locationGranted,
-                onRequestClick = {
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                },
-            )
-
-            Text(
-                text = "Подякувати розробнику",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.FavoriteBorder,
-                    contentDescription = "Підтримати проєкт",
-                    tint = Color(0xFFE91E63),
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    text = "Додаток розробляється та підтримується незалежним розробником на власному ентузіазмі.\nЯкщо хочете подякувати та підтримати проєкт, можете задонатити будь-яку суму в «банку» Monobank — це сервіс українського банку monobank для збору коштів.\nЗібрані кошти підуть на оплату серверів та розвиток додатку.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                Button(
-                    onClick = { openDonateUrl(context) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ),
-                ) {
-                    Text("Відкрити банку monobank")
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Image(
-                    painter = painterResource(R.drawable.qr_mono_jar),
-                    contentDescription = "QR-код для поповнення банки monobank",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth(0.7f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { openDonateUrl(context) }
+            // Единый ритм: заголовок секции → карточки с шагом 8dp → 24dp до
+            // следующей секции (раньше Spacer + spacedBy давали разные зазоры)
+            SettingsSection(title = stringResource(R.string.settings_subscriptions_section)) {
+                SubscriptionsList(
+                    onUnsubscribeRequest = { pendingUnsubscribe = it },
                 )
             }
+
+            SettingsSection(title = "Сповіщення") {
+                NotificationSoundItem(
+                    currentSoundKey = currentSoundKey,
+                    customSoundName = customSoundName,
+                    onSoundSelected = {
+                        showSoundDialog = true
+                    },
+                )
+                VibrationSettingItem(
+                    vibrationEnabled = vibrationEnabled,
+                    onVibrationChanged = { enabled ->
+                        vibrationEnabled = enabled
+                        settingsManager.setVibrationEnabled(enabled)
+                    },
+                )
+            }
+
+            SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
+                ThemeModeItem(themeMode = themeMode, onThemeModeChange = onThemeModeChange)
+            }
+
+            SettingsSection(title = stringResource(R.string.permissions_section_title)) {
+                PermissionSettingItem(
+                    title = stringResource(R.string.permission_notifications_title),
+                    granted = notificationsGranted,
+                    onRequestClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            notificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                )
+                PermissionSettingItem(
+                    title = stringResource(R.string.permission_location_title),
+                    granted = locationGranted,
+                    onRequestClick = {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    },
+                )
+            }
+
+            SettingsSection(title = "Подякувати розробнику") {
+                DonateCard(onOpen = { openDonateUrl(context) })
+            }
         }
+    }
+
+    pendingUnsubscribe?.let { pin ->
+        val place = pin.leafTitleUk ?: stringResource(R.string.settings_subscription_unknown_place)
+        val errorText = stringResource(R.string.settings_unsubscribe_error)
+        AlertDialog(
+            onDismissRequest = { if (!unsubscribing) pendingUnsubscribe = null },
+            text = { Text(stringResource(R.string.settings_unsubscribe_confirm, place)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !unsubscribing,
+                    onClick = {
+                        unsubscribing = true
+                        coroutineScope.launch {
+                            try {
+                                SubscriptionStore.unsubscribe(repository, repository.loadApiBaseUrl(), pin.subscriptionId)
+                            } catch (_: Exception) {
+                                Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
+                            } finally {
+                                unsubscribing = false
+                                pendingUnsubscribe = null
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_unsubscribe),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !unsubscribing, onClick = { pendingUnsubscribe = null }) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+            },
+        )
     }
 
     if (showSoundDialog) {
@@ -310,5 +314,169 @@ private fun openDonateUrl(context: Context) {
             "Не вдалося відкрити посилання",
             android.widget.Toast.LENGTH_SHORT
         ).show()
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(top = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+        )
+        content()
+    }
+}
+
+@Composable
+private fun SubscriptionsList(onUnsubscribeRequest: (SubscriptionPin) -> Unit) {
+    val pins = SubscriptionStore.pins
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        if (pins.isEmpty()) {
+            Text(
+                text = stringResource(R.string.settings_subscriptions_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp),
+            )
+            return@Card
+        }
+        pins.forEachIndexed { index, pin ->
+            if (index > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsActive,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 12.dp),
+                ) {
+                    Text(
+                        text = pin.leafTitleUk ?: stringResource(R.string.settings_subscription_unknown_place),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = stringResource(
+                            when (pin.scope) {
+                                SubscriptionScope.HROMADA -> R.string.subscribed_scope_hromada
+                                SubscriptionScope.RAION -> R.string.subscribed_scope_raion
+                                SubscriptionScope.OBLAST -> R.string.subscribed_scope_oblast
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { onUnsubscribeRequest(pin) }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.settings_unsubscribe),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeModeItem(themeMode: String, onThemeModeChange: (String) -> Unit) {
+    val options = listOf(
+        THEME_MODE_SYSTEM to R.string.settings_theme_system,
+        THEME_MODE_LIGHT to R.string.settings_theme_light,
+        THEME_MODE_DARK to R.string.settings_theme_dark,
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(text = stringResource(R.string.settings_theme), style = MaterialTheme.typography.bodyLarge)
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                options.forEachIndexed { index, (mode, labelRes) ->
+                    SegmentedButton(
+                        selected = themeMode == mode,
+                        onClick = { onThemeModeChange(mode) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    ) {
+                        Text(stringResource(labelRes))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DonateCard(onOpen: () -> Unit) {
+    var showQr by rememberSaveable { mutableStateOf(false) }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                    tint = Color(0xFFE91E63),
+                )
+                Text(
+                    text = stringResource(R.string.settings_donate_text),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Button(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_donate_open))
+            }
+            TextButton(onClick = { showQr = !showQr }) {
+                Text(stringResource(if (showQr) R.string.settings_donate_qr_hide else R.string.settings_donate_qr))
+            }
+            if (showQr) {
+                Image(
+                    painter = painterResource(R.drawable.qr_mono_jar),
+                    contentDescription = "QR-код для поповнення банки monobank",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth(0.7f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpen),
+                )
+            }
+        }
     }
 }

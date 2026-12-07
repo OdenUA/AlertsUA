@@ -29,6 +29,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +74,7 @@ import com.alertsua.app.map.CurrentAlertBannerState
 fun CurrentAlertStatusBanner(
     darkMode: Boolean,
     onEnableLocation: () -> Unit,
+    onOpenHromada: () -> Unit,
 ) {
     val permissionGranted = CurrentAlertBannerState.locationPermissionGranted
     val hromadaTitle = CurrentAlertBannerState.hromadaTitle
@@ -122,6 +127,7 @@ fun CurrentAlertStatusBanner(
             alertStatus = alertStatus,
             activeFrom = CurrentAlertBannerState.activeFrom,
             darkMode = darkMode,
+            onClick = onOpenHromada,
         )
     }
 }
@@ -136,6 +142,7 @@ private fun HromadaStatusCard(
     alertStatus: AlertStatusInfo?,
     activeFrom: String?,
     darkMode: Boolean,
+    onClick: () -> Unit,
 ) {
     val isActive = alertStatus?.status == "A"
     val level = when {
@@ -177,6 +184,15 @@ private fun HromadaStatusCard(
     BannerCard(
         accent = accent,
         darkMode = darkMode,
+        // Нажатие — центрировать карту на громаде и открыть её карточку
+        onClick = onClick,
+        trailing = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
         leading = {
             StatusBadge(
                 icon = when (level) {
@@ -314,6 +330,65 @@ private fun levelColor(level: BannerLevel, darkMode: Boolean): Color = when (lev
     BannerLevel.NONE -> if (darkMode) Color(0xFF81C784) else Color(0xFF2E7D32)
 }
 
+private const val STALE_AFTER_MS = 2 * 60_000L
+
+/**
+ * Предупреждение «Немає зв'язку з сервером. Дані від 13:40»: статусы не
+ * сверялись с сервером дольше 2 минут (опрос — раз в 30 с). Отсчёт идёт
+ * от последнего возврата в приложение, чтобы после долгого фона не мигать
+ * предупреждением, пока первый запрос ещё в пути.
+ */
+@Composable
+fun StaleDataWarning() {
+    val updatedAt = CurrentAlertBannerState.statusesUpdatedAtMs
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var resumedAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        resumedAtMs = System.currentTimeMillis()
+        nowMs = resumedAtMs
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val reference = maxOf(updatedAt ?: 0L, resumedAtMs)
+    if (nowMs - reference < STALE_AFTER_MS) return
+
+    val text = if (updatedAt != null) {
+        stringResource(
+            R.string.stale_data_warning,
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(updatedAt)),
+        )
+    } else {
+        stringResource(R.string.stale_data_never)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.CloudOff,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+    }
+}
+
 // active_from из бэкенда: "2024-05-01 14:32:00+03" / "+0300" / ISO
 private val TZ_OFFSET_HOURS_ONLY = Regex("([+-]\\d{2})$")
 private val TZ_OFFSET_COMPACT = Regex("([+-]\\d{2})(\\d{2})$")
@@ -330,7 +405,7 @@ private fun parseBackendInstantMs(raw: String): Long? {
     }
 }
 
-// «Триває вже 23 хвилини» / «2 год. 17 хв» / «1 день 4 год. 12 хв»
+// «23 хвилини» / «2 год 17 хв» / «1 день, 4 год 12 хв» — как в истории тревог.
 private fun formatAlertDuration(activeFrom: String?, nowMs: Long): String? {
     if (activeFrom.isNullOrBlank()) return null
     val startMs = parseBackendInstantMs(activeFrom) ?: return null
@@ -340,16 +415,16 @@ private fun formatAlertDuration(activeFrom: String?, nowMs: Long): String? {
     val hours = (totalMinutes / 60) % 24
     val minutes = totalMinutes % 60
     return buildString {
-        if (days > 0) append(pluralUk(days, "день", "дні", "днів")).append(' ')
-        if (hours > 0) append(hours).append(" год. ")
+        if (days > 0) append(pluralUk(days, "день", "дні", "днів")).append(", ")
+        if (hours > 0) append(hours).append(" год ")
         if (minutes > 0 || (days == 0L && hours == 0L)) {
             if (days == 0L && hours == 0L) {
                 append(pluralUk(minutes, "хвилина", "хвилини", "хвилин"))
             } else {
-                append(minutes).append(" хв.")
+                append(minutes).append(" хв")
             }
         }
-    }.trim()
+    }.trim().trimEnd(',')
 }
 
 // Український множинний: 1 хвилина, 2–4 хвилини, 5+ хвилин (11–14 — множина)
