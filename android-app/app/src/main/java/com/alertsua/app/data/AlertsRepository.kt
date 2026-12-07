@@ -303,7 +303,11 @@ class AlertsRepository(context: Context) {
     fun loadFcmToken(): String? = preferences.getString(KEY_FCM_TOKEN, null)
 
     fun saveInstallationToken(token: String) {
+        val changed = loadInstallationToken() != token
         preferences.edit().putString(KEY_INSTALLATION_TOKEN, token).apply()
+        // Новый токен (регистрация / восстановление по android_id): DND-синк,
+        // запущенный на старте со старым токеном, мог получить 401 — повторить.
+        if (changed) com.alertsua.app.notifications.DndSync.request(appContext, force = true)
     }
 
     fun loadInstallationToken(): String? = preferences.getString(KEY_INSTALLATION_TOKEN, null)
@@ -474,7 +478,10 @@ class AlertsRepository(context: Context) {
             if (code !in 200..299) {
                 throw IllegalStateException(extractErrorMessage(responseText))
             }
-            JSONObject(responseText).getString("subscription_id")
+            val subscriptionId = JSONObject(responseText).getString("subscription_id")
+            // Новая подписка создаётся на сервере с dnd выкл. — дописать окно.
+            com.alertsua.app.notifications.DndSync.request(appContext, force = true)
+            subscriptionId
         } finally {
             connection.disconnect()
         }
@@ -611,6 +618,51 @@ class AlertsRepository(context: Context) {
                     oblastUid = obj.optIntOrNull("oblast_uid"),
                     leafTitleUk = obj.optStringOrNull("leaf_title_uk"),
                 )
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * «Не турбувати» для всех подписок установки (`PUT /subscriptions/dnd`):
+     * сервер внутри окна пуши не отправляет. [timeZone] = null — сервер
+     * оставляет сохранённый пояс (по умолчанию Europe/Kyiv). Не-2xx → исключение.
+     */
+    suspend fun updateDndSettings(
+        rawApiBaseUrl: String,
+        enabled: Boolean,
+        startMinute: Int,
+        endMinute: Int,
+        timeZone: String?,
+    ): Unit = withContext(Dispatchers.IO) {
+        val apiBaseUrl = normalizeApiBaseUrl(rawApiBaseUrl)
+        val installToken = loadInstallationToken()
+            ?: throw IllegalStateException("NO_INSTALLATION_TOKEN")
+
+        val connection = (URL("$apiBaseUrl/subscriptions/dnd").openConnection() as HttpURLConnection)
+            .apply {
+                requestMethod = "PUT"
+                doInput = true
+                doOutput = true
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer $installToken")
+            }
+        try {
+            val body = JSONObject()
+                .put("dnd_enabled", enabled)
+                .put("dnd_start_minute", startMinute)
+                .put("dnd_end_minute", endMinute)
+                .apply { if (timeZone != null) put("dnd_timezone", timeZone) }
+                .toString()
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body) }
+            val code = connection.responseCode
+            val text = readResponse(connection)
+            if (code !in 200..299) {
+                throw IllegalStateException("DND update failed: HTTP $code $text")
             }
         } finally {
             connection.disconnect()

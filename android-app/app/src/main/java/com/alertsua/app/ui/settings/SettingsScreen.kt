@@ -78,6 +78,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.alertsua.app.R
+import com.alertsua.app.notifications.DndSync
 import com.alertsua.app.notifications.NotificationSettingsManager
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,6 +105,9 @@ fun SettingsScreen(
     var vibrationEnabled by rememberSaveable {
         mutableStateOf(settingsManager.isVibrationEnabled())
     }
+    var dndEnabled by rememberSaveable { mutableStateOf(settingsManager.isDndEnabled()) }
+    var dndStart by rememberSaveable { mutableStateOf(settingsManager.getDndStartMinute()) }
+    var dndEnd by rememberSaveable { mutableStateOf(settingsManager.getDndEndMinute()) }
     var showSoundDialog by remember { mutableStateOf(false) }
     val repository = remember(context) { AlertsRepository(context) }
     val coroutineScope = rememberCoroutineScope()
@@ -195,6 +199,28 @@ fun SettingsScreen(
                     onVibrationChanged = { enabled ->
                         vibrationEnabled = enabled
                         settingsManager.setVibrationEnabled(enabled)
+                    },
+                )
+                // «Не турбувати»: сохраняем локально и сразу отправляем на сервер
+                // (DndSync) — сервер в окне пуши не отправляет.
+                DndSettingItem(
+                    enabled = dndEnabled,
+                    startMinute = dndStart,
+                    endMinute = dndEnd,
+                    onEnabledChange = { value ->
+                        dndEnabled = value
+                        settingsManager.setDndEnabled(value)
+                        DndSync.request(context)
+                    },
+                    onStartChange = { value ->
+                        dndStart = value
+                        settingsManager.setDndStartMinute(value)
+                        DndSync.request(context)
+                    },
+                    onEndChange = { value ->
+                        dndEnd = value
+                        settingsManager.setDndEndMinute(value)
+                        DndSync.request(context)
                     },
                 )
             }

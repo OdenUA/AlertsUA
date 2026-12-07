@@ -30,6 +30,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.alertsua.app.data.AlertsRepository
 import com.alertsua.app.map.MapReadyState
+import com.alertsua.app.notifications.DndSync
 import com.alertsua.app.rateprompt.RatePromptManager
 import com.alertsua.app.ui.AlertsUaApp
 import com.alertsua.app.updates.AppUpdateHelper
@@ -162,6 +163,8 @@ class MainActivity : ComponentActivity() {
                         repo.ensureInstallationRegistered(apiBaseUrl)
                         // Always update FCM token to ensure push notifications work
                         repo.updateFcmToken(apiBaseUrl)
+                        // «Не турбувати»: догон несинхронизированных настроек
+                        DndSync.request(applicationContext)
                     } catch (e: Exception) {
                         Log.w("AlertsUaFirebase", "Installation registration failed", e)
                     }

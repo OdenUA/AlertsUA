@@ -159,4 +159,9 @@
     <string name="settings_donate_open">Відкрити банку monobank</string>
     <string name="settings_donate_qr">Показати QR-код</string>
     <string name="settings_donate_qr_hide">Сховати QR-код</string>
+    <string name="dnd_title">Не турбувати</string>
+    <string name="dnd_hint">У вказаний час сповіщення про тривоги не надсилатимуться</string>
+    <string name="dnd_start">Початок</string>
+    <string name="dnd_end">Кінець</string>
+    <string name="dnd_empty_window">Час початку та кінця збігається — режим не діятиме</string>
 </resources>

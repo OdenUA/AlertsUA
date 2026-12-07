@@ -22,6 +22,15 @@ class NotificationSettingsManager(context: Context) {
         private const val KEY_CUSTOM_NOTIFICATION_SOUND_URI = "custom_notification_sound_uri"
         private const val KEY_CUSTOM_NOTIFICATION_SOUND_NAME = "custom_notification_sound_name"
         private const val KEY_VIBRATION_ENABLED = "vibration_enabled"
+        private const val KEY_DND_ENABLED = "dnd_enabled"
+        private const val KEY_DND_START = "dnd_start_minute"
+        private const val KEY_DND_END = "dnd_end_minute"
+        private const val KEY_DND_SYNCED = "dnd_synced_signature"
+        const val DEFAULT_DND_START = 23 * 60
+        const val DEFAULT_DND_END = 7 * 60
+
+        fun formatMinutes(minutes: Int): String =
+            String.format(java.util.Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
         private const val KEY_CHANNEL_CLEANUP_VERSION = "notification_channel_cleanup_version"
         private const val CHANNEL_CLEANUP_VERSION = 3
         private const val CHANNEL_BASE_ID = "alerts_ua_channel"
@@ -122,6 +131,39 @@ class NotificationSettingsManager(context: Context) {
             .apply()
         cleanUpOldChannels()
     }
+
+    // ═══════════════════════════════════════════════════════════════════════════════
+    // «Не турбувати» (DND): окно хранится локально и синхронизируется на сервер
+    // (DndSync → PUT /subscriptions/dnd); сервер внутри окна пуши не отправляет.
+    // ═══════════════════════════════════════════════════════════════════════════════
+
+    fun isDndEnabled(): Boolean = preferences.getBoolean(KEY_DND_ENABLED, false)
+
+    fun setDndEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_DND_ENABLED, enabled).apply()
+    }
+
+    /** Минуты от полуночи, по умолчанию 23:00. */
+    fun getDndStartMinute(): Int = preferences.getInt(KEY_DND_START, DEFAULT_DND_START)
+
+    /** Минуты от полуночи, по умолчанию 07:00. */
+    fun getDndEndMinute(): Int = preferences.getInt(KEY_DND_END, DEFAULT_DND_END)
+
+    fun setDndStartMinute(minute: Int) {
+        preferences.edit().putInt(KEY_DND_START, minute.coerceIn(0, 1439)).apply()
+    }
+
+    fun setDndEndMinute(minute: Int) {
+        preferences.edit().putInt(KEY_DND_END, minute.coerceIn(0, 1439)).apply()
+    }
+
+    fun dndSignature(timeZone: String?): String =
+        "${isDndEnabled()}|${getDndStartMinute()}|${getDndEndMinute()}|${timeZone.orEmpty()}"
+
+    /** Последняя подпись, успешно отправленная на сервер (null — ни разу). */
+    var dndSyncedSignature: String?
+        get() = preferences.getString(KEY_DND_SYNCED, null)
+        set(value) = preferences.edit().putString(KEY_DND_SYNCED, value).apply()
 
     // ═══════════════════════════════════════════════════════════════════════════════
     // Channel Methods
