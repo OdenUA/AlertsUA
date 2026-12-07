@@ -193,6 +193,13 @@ class AlertLayersManager(
     private var appliedStateVersion: Long = -1
     private var lastFetchAtMs = 0L
 
+    // Время успешной сверки статусов с сервером: monotonic — для логики
+    // троттлинга, wall-clock — для подписи «Дані оновлено о …» в UI.
+    private fun markStatusesFresh() {
+        lastFetchAtMs = SystemClock.elapsedRealtime()
+        CurrentAlertBannerState.statusesUpdatedAtMs = System.currentTimeMillis()
+    }
+
     // Прогрессивная установка слоёв: oblast встаёт первым (первый осмысленный
     // кадр карты), raion/hromada доустанавливаются по мере чтения geojson.
     private var oblastReady = false
@@ -330,7 +337,7 @@ class AlertLayersManager(
                 mapController.onToast("Помилка оновлення")
                 return@launch
             }
-            lastFetchAtMs = SystemClock.elapsedRealtime()
+            markStatusesFresh()
             val (stateVersion, lookup) = bundle
             val alreadyCurrent = stateVersion == appliedStateVersion
             // Ручное обновление применяем безусловно (пере-применение тех же
@@ -360,7 +367,7 @@ class AlertLayersManager(
         MapPerf.log("AlertLayers", "static geometry loaded")
 
         bundleDeferred.await()?.let { (stateVersion, lookup) ->
-            lastFetchAtMs = SystemClock.elapsedRealtime()
+            markStatusesFresh()
             applyStatusBundle(stateVersion, lookup, notifyOnChange = false)
         }
         installLayersIfReady()
@@ -582,14 +589,18 @@ class AlertLayersManager(
             val upToDate = withContext(Dispatchers.IO) {
                 runCatching { fetchDeltaUpToDate() }.getOrNull()
             }
-            if (upToDate == true) return
+            if (upToDate == true) {
+                // Сервер подтвердил, что данные актуальны — это тоже «свежие» данные
+                markStatusesFresh()
+                return
+            }
         }
         val bundle = withContext(Dispatchers.IO) {
             runCatching { fetchBundle() }
                 .onFailure { Log.w("AlertLayers", "Status bundle fetch failed: ${it.message}") }
                 .getOrNull()
         } ?: return
-        lastFetchAtMs = SystemClock.elapsedRealtime()
+        markStatusesFresh()
 
         applyStatusBundle(bundle.first, bundle.second, notifyOnChange)
     }
@@ -874,8 +885,13 @@ class AlertLayersManager(
                 ),
                 PropertyFactory.textColor(if (darkMode) Color.WHITE else Color.parseColor("#1a1a1a")),
                 PropertyFactory.textHaloWidth(0f),
+                // allowOverlap — подпись области показывается всегда (скрывать
+                // названия областей нельзя), но ignorePlacement=false заносит её
+                // в индекс коллизий: слой лежит выше подложки и размещается
+                // первым, поэтому совпадающие подписи городов подложки
+                // («Одеса» под «Одеська», «Житомир») скрываются, а не наезжают.
                 PropertyFactory.textAllowOverlap(true),
-                PropertyFactory.textIgnorePlacement(true),
+                PropertyFactory.textIgnorePlacement(false),
                 PropertyFactory.visibility(Property.VISIBLE),
             ).apply { maxZoom = 7f })
             Log.d("AlertLayers", "label layer: features=${labelFeatures.size}")
@@ -1062,6 +1078,12 @@ class AlertLayersManager(
         // Ручные корректировки позиций подписей (lon, lat)
         val labelOverrides: Map<String, Point> = mapOf(
             "14" to Point.fromLngLat(30.580444, 49.957971), // Київська область
+            // Разводим соседние подписи, наезжавшие друг на друга при обзоре
+            // всей страны: Хмельницька — на север от Тернопільської,
+            // Закарпатська — на юго-запад, Івано-Франківська — на северо-восток
+            "3" to Point.fromLngLat(27.2, 49.75),   // Хмельницька область
+            "11" to Point.fromLngLat(23.45, 48.15), // Закарпатська область
+            "13" to Point.fromLngLat(24.85, 48.75), // Івано-Франківська область
         )
         val features = oblastEntries.mapNotNull { (uid, meta) ->
             val cityName = OBLAST_CITY_NAMES[uid] ?: return@mapNotNull null

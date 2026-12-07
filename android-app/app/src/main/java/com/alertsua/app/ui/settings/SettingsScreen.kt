@@ -61,6 +61,8 @@ import com.alertsua.app.notifications.NotificationSettingsManager
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    darkMode: Boolean,
+    onDarkModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -167,6 +169,19 @@ fun SettingsScreen(
                     vibrationEnabled = enabled
                     settingsManager.setVibrationEnabled(enabled)
                 },
+            )
+
+            Text(
+                text = stringResource(R.string.settings_appearance_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Тема переехала сюда с нижней панели главного экрана
+            SwitchSettingItem(
+                title = stringResource(R.string.settings_dark_theme),
+                checked = darkMode,
+                onCheckedChange = onDarkModeChange,
             )
 
             Text(

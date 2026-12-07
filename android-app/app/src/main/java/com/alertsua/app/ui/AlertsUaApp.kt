@@ -8,7 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,17 +24,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Help
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.LayersClear
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -79,6 +77,12 @@ import com.alertsua.app.ui.settings.SettingsScreen
 private const val THREAT_CHANNEL_KPSZSU = "@kpszsu"
 private const val THREAT_CHANNEL_WAR_MONITOR = "@war_monitor"
 private const val THREAT_CHANNEL_ROZVIDKANEBA = "@rozvidkaneba"
+
+private val THREAT_CHANNEL_OPTIONS = listOf(
+    ThreatChannelOption(THREAT_CHANNEL_KPSZSU, "Повітряні сили ЗСУ", R.drawable.ic_threat_layers_telegram_active),
+    ThreatChannelOption(THREAT_CHANNEL_WAR_MONITOR, "War Monitor", R.drawable.ic_threat_layers_war_monitor),
+    ThreatChannelOption(THREAT_CHANNEL_ROZVIDKANEBA, "Розвідка Неба", R.drawable.ic_threat_layers_rozvidkaneba),
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -133,6 +137,7 @@ fun AlertsUaApp(
     var showFaqDialog by remember { mutableStateOf(false) }
     var showDonateDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+    var showLayersSheet by rememberSaveable { mutableStateOf(false) }
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     // Rate prompt
@@ -145,13 +150,6 @@ fun AlertsUaApp(
         Log.d("RatePromptUI", "showRatePrompt=$showRatePrompt (forceShow=$forceShowRatePrompt)")
     }
 
-    val toggleDarkMode: () -> Unit = remember(repository) {
-        {
-            val nextValue = !darkMode
-            darkMode = nextValue
-            repository.saveDarkModeEnabled(nextValue)
-        }
-    }
 
     DisposableEffect(activity, view, isFullscreen) {
         val window = activity?.window
@@ -195,6 +193,27 @@ fun AlertsUaApp(
     }
 
     val colorScheme = remember(darkMode) { if (darkMode) darkColorScheme() else lightColorScheme() }
+    // Значки строки состояния и навигации — по теме ПРИЛОЖЕНИЯ. MainActivity
+    // выставляет их по системной теме, и при «система тёмная, приложение
+    // светлое» белые значки терялись на светлом фоне.
+    LaunchedEffect(darkMode, activity) {
+        activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkMode
+                isAppearanceLightNavigationBars = !darkMode
+            }
+        }
+    }
+    // ModalBottomSheet (M3) красит значки строки состояния своего окна по
+    // isSystemInDarkTheme(), т.е. по LocalConfiguration.uiMode. Подменяем
+    // night-бит на выбранную в приложении тему.
+    val themedConfiguration = remember(configuration, darkMode) {
+        Configuration(configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (darkMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        }
+    }
+    CompositionLocalProvider(LocalConfiguration provides themedConfiguration) {
     MaterialTheme(
         colorScheme = colorScheme,
     ) {
@@ -211,134 +230,24 @@ fun AlertsUaApp(
                             .fillMaxWidth()
                             .navigationBarsPadding(),
                         containerColor = Color.Transparent,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
-                        // 9 кнопок × 48dp = 432dp — шире большинства телефонов
-                        // (360–411dp). Без weight Row ужимал последние кнопки
-                        // (шестерёнка мельче, «полноэкранный» почти исчезал),
-                        // поэтому ширина делится поровну между всеми кнопками.
+                        // 5 кнопок: каналы угроз собраны в лист «Шари», тема —
+                        // в настройках, ручное обновление — в листе «Шари».
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val kpszsuActive = THREAT_CHANNEL_KPSZSU in activeThreatChannels
-                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_KPSZSU) }) {
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (kpszsuActive) {
-                                            R.drawable.ic_threat_layers_telegram_active
-                                        } else {
-                                            R.drawable.ic_threat_layers_telegram_inactive
-                                        },
-                                    ),
-                                    contentDescription = stringResource(
-                                        id = if (kpszsuActive) {
-                                            R.string.threat_layers_hide_telegram
-                                        } else {
-                                            R.string.threat_layers_show_telegram
-                                        },
-                                    ),
-                                    tint = Color.Unspecified,
-                                )
-                            }
-                            val warMonitorActive = THREAT_CHANNEL_WAR_MONITOR in activeThreatChannels
-                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_WAR_MONITOR) }) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_threat_layers_war_monitor),
-                                    contentDescription = stringResource(
-                                        id = if (warMonitorActive) {
-                                            R.string.threat_layers_hide_war_monitor
-                                        } else {
-                                            R.string.threat_layers_show_war_monitor
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .alpha(if (warMonitorActive) 1f else 0.45f),
-                                    colorFilter = if (warMonitorActive) {
-                                        null
-                                    } else {
-                                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                                    },
-                                )
-                            }
-                            val rozvidkanebaActive = THREAT_CHANNEL_ROZVIDKANEBA in activeThreatChannels
-                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_ROZVIDKANEBA) }) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_threat_layers_rozvidkaneba),
-                                    contentDescription = stringResource(
-                                        id = if (rozvidkanebaActive) {
-                                            R.string.threat_layers_hide_rozvidkaneba
-                                        } else {
-                                            R.string.threat_layers_show_rozvidkaneba
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .alpha(if (rozvidkanebaActive) 1f else 0.45f),
-                                    colorFilter = if (rozvidkanebaActive) {
-                                        null
-                                    } else {
-                                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                                    },
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = { refreshTrigger++ }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Manual Refresh"
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = toggleDarkMode) {
-                                Icon(
-                                    imageVector = if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                    contentDescription = stringResource(
-                                        id = if (darkMode) R.string.theme_toggle_light else R.string.theme_toggle_dark,
-                                    ),
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = { showFaqDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Help,
-                                    contentDescription = "Довідка / FAQ",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = { showDonateDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FavoriteBorder,
-                                    contentDescription = "Подякувати розробнику",
-                                    tint = Color(0xFFE91E63),
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = { showSettingsScreen = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Налаштування",
-                                )
-                            }
-
-                            IconButton(modifier = Modifier.weight(1f), onClick = { isFullscreen = !isFullscreen }) {
-                                Icon(
-                                    imageVector = if (isFullscreen) {
-                                        Icons.Outlined.FullscreenExit
-                                    } else {
-                                        Icons.Outlined.Fullscreen
-                                    },
-                                    contentDescription = stringResource(
-                                        id = if (isFullscreen) {
-                                            R.string.fullscreen_exit
-                                        } else {
-                                            R.string.fullscreen_enter
-                                        },
-                                    ),
-                                )
-                            }
+                            MainActionButtons(
+                                activeChannelCount = activeThreatChannels.size,
+                                isFullscreen = isFullscreen,
+                                onLayers = { showLayersSheet = true },
+                                onHelp = { showFaqDialog = true },
+                                onDonate = { showDonateDialog = true },
+                                onSettings = { showSettingsScreen = true },
+                                onToggleFullscreen = { isFullscreen = !isFullscreen },
+                            )
                         }
                     }
                 }
@@ -383,130 +292,27 @@ fun AlertsUaApp(
                     )
 
                     if (isLandscape && !isFullscreen) {
+                        // В альбомной под рекламой и баннером статуса остаётся
+                        // ~225dp: 5 × 48dp не влезали. Зона нажатия 40dp (визуально
+                        // кнопка и так 40dp) → 200dp; verticalScroll — страховка
+                        // для совсем низких экранов, чтобы кнопки не сжимались.
                         Column(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(end = 8.dp, top = 8.dp),
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(end = 4.dp, top = 4.dp)
+                                .verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_KPSZSU) }) {
-                                val kpszsuActive = THREAT_CHANNEL_KPSZSU in activeThreatChannels
-                                Icon(
-                                    painter = painterResource(
-                                        id = if (kpszsuActive) {
-                                            R.drawable.ic_threat_layers_telegram_active
-                                        } else {
-                                            R.drawable.ic_threat_layers_telegram_inactive
-                                        },
-                                    ),
-                                    contentDescription = stringResource(
-                                        id = if (kpszsuActive) {
-                                            R.string.threat_layers_hide_telegram
-                                        } else {
-                                            R.string.threat_layers_show_telegram
-                                        },
-                                    ),
-                                    tint = Color.Unspecified,
-                                )
-                            }
-                            val warMonitorActive = THREAT_CHANNEL_WAR_MONITOR in activeThreatChannels
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_WAR_MONITOR) }) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_threat_layers_war_monitor),
-                                    contentDescription = stringResource(
-                                        id = if (warMonitorActive) {
-                                            R.string.threat_layers_hide_war_monitor
-                                        } else {
-                                            R.string.threat_layers_show_war_monitor
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .alpha(if (warMonitorActive) 1f else 0.45f),
-                                    colorFilter = if (warMonitorActive) {
-                                        null
-                                    } else {
-                                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                                    },
-                                )
-                            }
-                            val rozvidkanebaActive = THREAT_CHANNEL_ROZVIDKANEBA in activeThreatChannels
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_ROZVIDKANEBA) }) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_threat_layers_rozvidkaneba),
-                                    contentDescription = stringResource(
-                                        id = if (rozvidkanebaActive) {
-                                            R.string.threat_layers_hide_rozvidkaneba
-                                        } else {
-                                            R.string.threat_layers_show_rozvidkaneba
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .alpha(if (rozvidkanebaActive) 1f else 0.45f),
-                                    colorFilter = if (rozvidkanebaActive) {
-                                        null
-                                    } else {
-                                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                                    },
-                                )
-                            }
-
-                            IconButton(onClick = { refreshTrigger++ }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Manual Refresh"
-                                )
-                            }
-
-                            IconButton(onClick = toggleDarkMode) {
-                                Icon(
-                                    imageVector = if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                                    contentDescription = stringResource(
-                                        id = if (darkMode) R.string.theme_toggle_light else R.string.theme_toggle_dark,
-                                    ),
-                                )
-                            }
-
-                            IconButton(onClick = { showFaqDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Help,
-                                    contentDescription = "Help / FAQ",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-
-                            IconButton(onClick = { showDonateDialog = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FavoriteBorder,
-                                    contentDescription = "Подякувати розробнику",
-                                    tint = Color(0xFFE91E63),
-                                )
-                            }
-
-                            IconButton(onClick = { showSettingsScreen = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Налаштування",
-                                )
-                            }
-
-                            IconButton(onClick = { isFullscreen = !isFullscreen }) {
-                                Icon(
-                                    imageVector = if (isFullscreen) {
-                                        Icons.Outlined.FullscreenExit
-                                    } else {
-                                        Icons.Outlined.Fullscreen
-                                    },
-                                    contentDescription = stringResource(
-                                        id = if (isFullscreen) {
-                                            R.string.fullscreen_exit
-                                        } else {
-                                            R.string.fullscreen_enter
-                                        },
-                                    ),
-                                )
+                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                            MainActionButtons(
+                                activeChannelCount = activeThreatChannels.size,
+                                isFullscreen = isFullscreen,
+                                onLayers = { showLayersSheet = true },
+                                onHelp = { showFaqDialog = true },
+                                onDonate = { showDonateDialog = true },
+                                onSettings = { showSettingsScreen = true },
+                                onToggleFullscreen = { isFullscreen = !isFullscreen },
+                            )
                             }
                         }
                     }
@@ -551,6 +357,16 @@ fun AlertsUaApp(
                 }
             }
 
+            if (showLayersSheet) {
+                ThreatLayersSheet(
+                    options = THREAT_CHANNEL_OPTIONS,
+                    activeChannels = activeThreatChannels,
+                    onToggle = toggleThreatChannel,
+                    onRefresh = { refreshTrigger++ },
+                    onDismiss = { showLayersSheet = false },
+                )
+            }
+
             // FAQ Dialog
             if (showFaqDialog) {
                 FaqBottomSheet(onDismiss = { showFaqDialog = false })
@@ -567,9 +383,66 @@ fun AlertsUaApp(
         // перекрывала экран настроек.
         if (showSettingsScreen) {
             SettingsScreen(
-                onBack = { showSettingsScreen = false }
+                onBack = { showSettingsScreen = false },
+                darkMode = darkMode,
+                onDarkModeChange = { enabled ->
+                    darkMode = enabled
+                    repository.saveDarkModeEnabled(enabled)
+                },
             )
         }
     }
 }
+}
+}
+
+/**
+ * Основные действия главного экрана — общие для нижней панели (портрет)
+ * и столбца справа (альбомная ориентация).
+ */
+@Composable
+private fun MainActionButtons(
+    activeChannelCount: Int,
+    isFullscreen: Boolean,
+    onLayers: () -> Unit,
+    onHelp: () -> Unit,
+    onDonate: () -> Unit,
+    onSettings: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+) {
+    IconButton(onClick = onLayers) {
+        Icon(
+            // Все каналы выключены — перечёркнутые слои, чтобы было видно,
+            // почему на карте нет позначок угроз
+            imageVector = if (activeChannelCount == 0) Icons.Outlined.LayersClear else Icons.Outlined.Layers,
+            contentDescription = stringResource(R.string.layers_button),
+        )
+    }
+    IconButton(onClick = onHelp) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
+            contentDescription = stringResource(R.string.help_faq),
+        )
+    }
+    IconButton(onClick = onDonate) {
+        Icon(
+            imageVector = Icons.Outlined.FavoriteBorder,
+            contentDescription = "Подякувати розробнику",
+            tint = Color(0xFFE91E63),
+        )
+    }
+    IconButton(onClick = onSettings) {
+        Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = stringResource(R.string.settings_title),
+        )
+    }
+    IconButton(onClick = onToggleFullscreen) {
+        Icon(
+            imageVector = if (isFullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+            contentDescription = stringResource(
+                if (isFullscreen) R.string.fullscreen_exit else R.string.fullscreen_enter,
+            ),
+        )
+    }
 }
