@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -210,17 +211,18 @@ fun AlertsUaApp(
                             .fillMaxWidth()
                             .navigationBarsPadding(),
                         containerColor = Color.Transparent,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
                     ) {
+                        // 9 кнопок × 48dp = 432dp — шире большинства телефонов
+                        // (360–411dp). Без weight Row ужимал последние кнопки
+                        // (шестерёнка мельче, «полноэкранный» почти исчезал),
+                        // поэтому ширина делится поровну между всеми кнопками.
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // All buttons centered horizontally
                             val kpszsuActive = THREAT_CHANNEL_KPSZSU in activeThreatChannels
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_KPSZSU) }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_KPSZSU) }) {
                                 Icon(
                                     painter = painterResource(
                                         id = if (kpszsuActive) {
@@ -240,7 +242,7 @@ fun AlertsUaApp(
                                 )
                             }
                             val warMonitorActive = THREAT_CHANNEL_WAR_MONITOR in activeThreatChannels
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_WAR_MONITOR) }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_WAR_MONITOR) }) {
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_threat_layers_war_monitor),
                                     contentDescription = stringResource(
@@ -261,7 +263,7 @@ fun AlertsUaApp(
                                 )
                             }
                             val rozvidkanebaActive = THREAT_CHANNEL_ROZVIDKANEBA in activeThreatChannels
-                            IconButton(onClick = { toggleThreatChannel(THREAT_CHANNEL_ROZVIDKANEBA) }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { toggleThreatChannel(THREAT_CHANNEL_ROZVIDKANEBA) }) {
                                 Image(
                                     painter = painterResource(id = R.drawable.ic_threat_layers_rozvidkaneba),
                                     contentDescription = stringResource(
@@ -282,14 +284,14 @@ fun AlertsUaApp(
                                 )
                             }
 
-                            IconButton(onClick = { refreshTrigger++ }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { refreshTrigger++ }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
                                     contentDescription = "Manual Refresh"
                                 )
                             }
 
-                            IconButton(onClick = toggleDarkMode) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = toggleDarkMode) {
                                 Icon(
                                     imageVector = if (darkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
                                     contentDescription = stringResource(
@@ -298,7 +300,7 @@ fun AlertsUaApp(
                                 )
                             }
 
-                            IconButton(onClick = { showFaqDialog = true }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { showFaqDialog = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Help,
                                     contentDescription = "Довідка / FAQ",
@@ -306,7 +308,7 @@ fun AlertsUaApp(
                                 )
                             }
 
-                            IconButton(onClick = { showDonateDialog = true }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { showDonateDialog = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.FavoriteBorder,
                                     contentDescription = "Подякувати розробнику",
@@ -314,14 +316,14 @@ fun AlertsUaApp(
                                 )
                             }
 
-                            IconButton(onClick = { showSettingsScreen = true }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { showSettingsScreen = true }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Settings,
                                     contentDescription = "Налаштування",
                                 )
                             }
 
-                            IconButton(onClick = { isFullscreen = !isFullscreen }) {
+                            IconButton(modifier = Modifier.weight(1f), onClick = { isFullscreen = !isFullscreen }) {
                                 Icon(
                                     imageVector = if (isFullscreen) {
                                         Icons.Outlined.FullscreenExit
@@ -549,12 +551,6 @@ fun AlertsUaApp(
                 }
             }
 
-            if (showSettingsScreen) {
-                SettingsScreen(
-                    onBack = { showSettingsScreen = false }
-                )
-            }
-
             // FAQ Dialog
             if (showFaqDialog) {
                 FaqBottomSheet(onDismiss = { showFaqDialog = false })
@@ -564,6 +560,15 @@ fun AlertsUaApp(
             if (showDonateDialog) {
                 DonateDialog(onDismiss = { showDonateDialog = false })
             }
+        }
+
+        // Оверлей настроек — в корневом Box ПОСЛЕ Scaffold, а не в его content:
+        // Scaffold рисует bottomBar поверх своего контента, и панель
+        // перекрывала экран настроек.
+        if (showSettingsScreen) {
+            SettingsScreen(
+                onBack = { showSettingsScreen = false }
+            )
         }
     }
 }
