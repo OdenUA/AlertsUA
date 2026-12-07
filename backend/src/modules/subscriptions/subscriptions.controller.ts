@@ -7,11 +7,13 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Header,
   UnauthorizedException,
 } from '@nestjs/common';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { DndSettingsDto } from './dto/dnd-settings.dto';
 import { ResolvePointDto } from './dto/resolve-point.dto';
 import { UpdateSubscriptionDto } from './dto/update-subscription.dto';
 import { SubscriptionsService } from './subscriptions.service';
@@ -57,6 +59,16 @@ export class SubscriptionsController {
       return this.subscriptionsService.listByAndroidId(androidId);
     }
     return this.subscriptionsService.list(token ?? '');
+  }
+
+  // «Не турбувати» for all subscriptions of the installation. Declared before
+  // the ':subscriptionId' routes for readability (different HTTP method anyway).
+  @Put('dnd')
+  async updateDnd(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() dto: DndSettingsDto,
+  ) {
+    return this.subscriptionsService.updateDnd(this.extractToken(authorization), dto);
   }
 
   @Patch(':subscriptionId')

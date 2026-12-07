@@ -7,6 +7,7 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 import { DatabaseService } from '../../common/database/database.service';
 import { TimeUtil } from '../../common/utils/time.util';
+import { isDndActive } from '../../common/utils/dnd.util';
 
 type DispatchKind = 'start' | 'end' | 'level_changed';
 
@@ -32,6 +33,10 @@ type DispatchRow = {
   subscription_active: boolean;
   notify_on_start: boolean;
   notify_on_end: boolean;
+  dnd_enabled: boolean;
+  dnd_start_minute: number;
+  dnd_end_minute: number;
+  dnd_timezone: string;
 };
 
 type ProviderFailure = {
@@ -246,7 +251,11 @@ export class PushService {
                di.status AS installation_status,
                s.is_active AS subscription_active,
                s.notify_on_start,
-               s.notify_on_end
+               s.notify_on_end,
+               s.dnd_enabled,
+               s.dnd_start_minute,
+               s.dnd_end_minute,
+               s.dnd_timezone
         FROM claimed nd
         JOIN device_push_tokens dpt ON dpt.token_id = nd.token_id
         JOIN device_installations di ON di.installation_id = nd.installation_id
@@ -325,12 +334,14 @@ export class PushService {
     const sentMessageIds: string[] = [];
     const sentTokenIds: string[] = [];
     const skippedIds: string[] = [];
+    const dndIds: string[] = [];
     const expiredIds: string[] = [];
     const sendable: DispatchRow[] = [];
     const failedRows: ProviderFailure[] = [];
     const retriedRows: ProviderFailure[] = [];
     const errorCodes: Record<string, number> = {};
 
+    const now = new Date();
     for (const dispatch of rows) {
       if (this.remainingTtlMs(dispatch) <= 0) {
         expiredIds.push(dispatch.dispatch_id);
@@ -345,6 +356,12 @@ export class PushService {
         (dispatch.dispatch_kind === 'end' && !dispatch.notify_on_end)
       ) {
         skippedIds.push(dispatch.dispatch_id);
+        continue;
+      }
+      // «Не турбувати»: checked at send time (not at enqueue) so a window that
+      // starts while the dispatch waits in the queue is still honoured.
+      if (isDndActive(dispatch, now)) {
+        dndIds.push(dispatch.dispatch_id);
         continue;
       }
       sendable.push(dispatch);
@@ -424,6 +441,9 @@ export class PushService {
 
     await Promise.all([
       skippedIds.length > 0 ? this.markSkippedBatch(skippedIds, claimId) : Promise.resolve(),
+      dndIds.length > 0
+        ? this.markSkippedBatch(dndIds, claimId, 'DND_ACTIVE')
+        : Promise.resolve(),
       expiredIds.length > 0 ? this.markExpiredBatch(expiredIds, claimId) : Promise.resolve(),
       sentIds.length > 0
         ? this.markSentBatch(sentIds, sentMessageIds, sentTokenIds, claimId)
@@ -436,24 +456,30 @@ export class PushService {
       sent: sentIds.length,
       failed: failedRows.length,
       retried: retriedRows.length,
-      skipped: skippedIds.length,
+      skipped: skippedIds.length + dndIds.length,
       expired: expiredIds.length,
-      error_codes: errorCodes,
+      error_codes: dndIds.length > 0
+        ? { ...errorCodes, DND_ACTIVE: dndIds.length }
+        : errorCodes,
     };
   }
 
-  private async markSkippedBatch(dispatchIds: string[], claimId: string) {
+  private async markSkippedBatch(
+    dispatchIds: string[],
+    claimId: string,
+    reason = 'RECIPIENT_DISABLED',
+  ) {
     await this.databaseService.query(
       `
         UPDATE notification_dispatches
         SET status = 'skipped',
-            provider_error_code = 'RECIPIENT_DISABLED',
+            provider_error_code = $3,
             claimed_at = NULL, claimed_by = NULL, claim_id = NULL
         WHERE dispatch_id = ANY($1::uuid[])
           AND status = 'sending'
           AND claim_id = $2
       `,
-      [dispatchIds, claimId],
+      [dispatchIds, claimId, reason],
     );
   }
 

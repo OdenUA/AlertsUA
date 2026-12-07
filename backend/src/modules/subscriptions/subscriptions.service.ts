@@ -8,6 +8,8 @@ import { TimeUtil } from '../../common/utils/time.util';
 import { CacheService } from '../../common/cache/cache.service';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
 import { UpdateSubscriptionDto } from './dto/update-subscription.dto';
+import { DndSettingsDto } from './dto/dnd-settings.dto';
+import { DND_DEFAULTS } from '../../common/utils/dnd.util';
 
 type AlertStatus = 'A' | 'P' | 'N' | ' ';
 
@@ -25,6 +27,10 @@ type SubscriptionViewRow = {
   notify_on_start: boolean;
   notify_on_end: boolean;
   is_active: boolean;
+  dnd_enabled: boolean;
+  dnd_start_minute: number;
+  dnd_end_minute: number;
+  dnd_timezone: string;
   current_status: AlertStatus;
   created_at: string;
   updated_at: string;
@@ -287,11 +293,16 @@ export class SubscriptionsService {
             notify_on_end,
             is_active,
             created_at,
-            updated_at
+            updated_at,
+            dnd_enabled,
+            dnd_start_minute,
+            dnd_end_minute,
+            dnd_timezone
           ) VALUES (
             $1, $2, $3, $4, $5, $6,
             ST_SetSRID(ST_MakePoint($6, $5), 4326),
-            $7, $8, $9, $10, $11, TRUE, $12, $12
+            $7, $8, $9, $10, $11, TRUE, $12, $12,
+            $13, $14, $15, $16
           )
         `,
         [
@@ -307,6 +318,10 @@ export class SubscriptionsService {
           dto.notify_on_start,
           dto.notify_on_end,
           now,
+          dto.dnd_enabled ?? DND_DEFAULTS.dnd_enabled,
+          dto.dnd_start_minute ?? DND_DEFAULTS.dnd_start_minute,
+          dto.dnd_end_minute ?? DND_DEFAULTS.dnd_end_minute,
+          dto.dnd_timezone ?? DND_DEFAULTS.dnd_timezone,
         ],
       );
 
@@ -428,7 +443,11 @@ export class SubscriptionsService {
               notify_on_start = $4,
               notify_on_end = $5,
               is_active = $6,
-              updated_at = $7
+              updated_at = $7,
+              dnd_enabled = $8,
+              dnd_start_minute = $9,
+              dnd_end_minute = $10,
+              dnd_timezone = $11
           WHERE subscription_id = $1
             AND installation_id = $2
         `,
@@ -440,6 +459,10 @@ export class SubscriptionsService {
           dto.notify_on_end !== undefined ? dto.notify_on_end : existing.notify_on_end,
           dto.is_active !== undefined ? dto.is_active : existing.is_active,
           now,
+          dto.dnd_enabled ?? existing.dnd_enabled,
+          dto.dnd_start_minute ?? existing.dnd_start_minute,
+          dto.dnd_end_minute ?? existing.dnd_end_minute,
+          dto.dnd_timezone ?? existing.dnd_timezone,
         ],
       );
 
@@ -451,6 +474,40 @@ export class SubscriptionsService {
 
       return updatedView;
     });
+  }
+
+  /**
+   * «Не турбувати» is a device-wide setting in the app: applied to every
+   * subscription of the calling installation. Omitted fields keep stored values.
+   */
+  async updateDnd(token: string, dto: DndSettingsDto) {
+    this.ensureDatabaseConfigured();
+    const installation = await this.installationsService.requireByToken(token);
+
+    const result = await this.databaseService.query(
+      `
+        UPDATE subscriptions
+        SET dnd_enabled = $2,
+            dnd_start_minute = COALESCE($3, dnd_start_minute),
+            dnd_end_minute = COALESCE($4, dnd_end_minute),
+            dnd_timezone = COALESCE($5, dnd_timezone),
+            updated_at = $6
+        WHERE installation_id = $1
+      `,
+      [
+        installation.installation_id,
+        dto.dnd_enabled,
+        dto.dnd_start_minute ?? null,
+        dto.dnd_end_minute ?? null,
+        dto.dnd_timezone ?? null,
+        TimeUtil.getNowInKyiv(),
+      ],
+    );
+
+    return {
+      updated: result.rowCount ?? 0,
+      subscriptions: await this.getSubscriptionViewsByInstallation(installation.installation_id),
+    };
   }
 
   async remove(token: string, subscriptionId: string) {
@@ -1924,6 +1981,10 @@ export class SubscriptionsService {
                s.notify_on_start,
                s.notify_on_end,
                s.is_active,
+               s.dnd_enabled,
+               s.dnd_start_minute,
+               s.dnd_end_minute,
+               s.dnd_timezone,
                COALESCE(srs.effective_status, ' ') AS current_status,
                s.created_at::text,
                s.updated_at::text
@@ -1960,6 +2021,10 @@ export class SubscriptionsService {
                s.notify_on_start,
                s.notify_on_end,
                s.is_active,
+               s.dnd_enabled,
+               s.dnd_start_minute,
+               s.dnd_end_minute,
+               s.dnd_timezone,
                COALESCE(srs.effective_status, ' ') AS current_status,
                s.created_at::text,
                s.updated_at::text

@@ -1,4 +1,13 @@
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsTimeZone,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class UpdateSubscriptionDto {
   @IsOptional()
@@ -17,4 +26,24 @@ export class UpdateSubscriptionDto {
   @IsOptional()
   @IsBoolean()
   is_active?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  dnd_enabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  dnd_start_minute?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  dnd_end_minute?: number;
+
+  @IsOptional()
+  @IsTimeZone()
+  dnd_timezone?: string;
 }

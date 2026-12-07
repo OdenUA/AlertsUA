@@ -1,4 +1,15 @@
-import { IsBoolean, IsLatitude, IsLongitude, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsLatitude,
+  IsLongitude,
+  IsOptional,
+  IsString,
+  IsTimeZone,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class CreateSubscriptionDto {
   @IsOptional()
@@ -17,4 +28,24 @@ export class CreateSubscriptionDto {
 
   @IsBoolean()
   notify_on_end!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  dnd_enabled?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  dnd_start_minute?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  dnd_end_minute?: number;
+
+  @IsOptional()
+  @IsTimeZone()
+  dnd_timezone?: string;
 }
