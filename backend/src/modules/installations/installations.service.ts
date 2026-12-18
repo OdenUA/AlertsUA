@@ -226,11 +226,15 @@ export class InstallationsService {
     // No-op if the caller already holds it; guarantees the lock for any future caller.
     await this.lockPushToken(client, normalizedToken);
 
+    // `is_active = TRUE` matches the partial index idx_device_push_tokens_installation_active:
+    // without it this ran a seq scan over the whole table on every registration
+    // (44% of alerts_ua DB time), and also rewrote rows that were already inactive.
     await client.query(
       `
         UPDATE device_push_tokens
         SET is_active = FALSE
         WHERE installation_id = $1
+          AND is_active = TRUE
           AND fcm_token <> $2
       `,
       [installationId, normalizedToken],
