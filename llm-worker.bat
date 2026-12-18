@@ -43,7 +43,7 @@ exit /b 1
 
 :stop
 echo Stopping LLM worker...
-ssh -i %SSH_KEY% %SSH_USER% "systemctl stop alerts-ua-telegram-parse.timer alerts-ua-telegram-parse.service"
+ssh -i %SSH_KEY% %SSH_USER% "systemctl stop alerts-ua-telegram-parse.service"
 echo LLM worker stopped.
 exit /b 0
 
@@ -51,6 +51,6 @@ exit /b 0
 echo Cleaning up old/stale pending messages ^(older than 10 minutes^)...
 ssh -i %SSH_KEY% %SSH_USER% "psql '%DB_URL%' -c \"UPDATE llm_parse_jobs SET status = 'failed', last_error = 'Skipped: LLM worker was stopped', updated_at = NOW() WHERE status IN ('pending', 'processing') AND created_at < NOW() - INTERVAL '10 minutes';\""
 echo Starting LLM worker...
-ssh -i %SSH_KEY% %SSH_USER% "systemctl start alerts-ua-telegram-parse.timer"
+ssh -i %SSH_KEY% %SSH_USER% "systemctl start alerts-ua-telegram-parse.service"
 echo LLM worker started.
 exit /b 0

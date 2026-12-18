@@ -1,14 +1,22 @@
 [Unit]
-Description=Alerts UA Telegram ingestion worker
-After=network.target
+Description=Alerts UA Telegram ingestion daemon (every 15s)
+After=network.target postgresql.service redis-server.service
 
 [Service]
-Type=oneshot
+# Долгоживущий процесс с внутренним циклом (src/workers/daemon.ts) вместо
+# timer + oneshot: раньше каждый запуск тратил ~1.3 с CPU на старт Node и
+# bootstrap AppModule. Зависшая итерация завершает процесс с кодом 1
+# (watchdog в daemon.ts), и systemd перезапускает его.
+Type=simple
+Restart=always
+RestartSec=5s
+TimeoutStopSec=30s
+MemoryMax=512M
 User=alerts-ua
 Group=alerts-ua
 WorkingDirectory=/srv/alerts-ua/app/current
 EnvironmentFile=/srv/alerts-ua/env/.env.worker
-ExecStart=/srv/alerts-ua/runtime/node/bin/node dist/workers/telegram-ingest.js
-# Защита от зависания MTProto-клиента: если oneshot не завершился за 120s,
-# systemd убивает процесс, и таймер запустит воркер заново.
-TimeoutStartSec=120
+ExecStart=/srv/alerts-ua/runtime/node/bin/node dist/workers/daemon.js telegram-ingest
+
+[Install]
+WantedBy=multi-user.target

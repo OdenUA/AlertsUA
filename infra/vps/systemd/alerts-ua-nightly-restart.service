@@ -4,7 +4,8 @@ After=network.target
 
 [Service]
 Type=oneshot
-# Перезапуск API сбрасывает in-memory кэши; перезапуск ingest —
-# страховка на случай зависшего MTProto-подключения.
+# Перезапуск API сбрасывает in-memory кэши; перезапуск воркеров-демонов —
+# страховка от утечек памяти и зависшего MTProto-подключения.
+# try-restart: не поднимает воркер, остановленный вручную (llm-worker.bat stop).
 ExecStart=/bin/systemctl restart alerts-ua-api.service
-ExecStart=/bin/systemctl restart alerts-ua-telegram-ingest.service
+ExecStart=/bin/systemctl try-restart alerts-ua-poll.service alerts-ua-telegram-ingest.service alerts-ua-telegram-parse.service

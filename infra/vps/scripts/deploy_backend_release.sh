@@ -16,6 +16,9 @@ RELEASES_DIR="${RELEASES_DIR:-/srv/alerts-ua/app/releases}"
 RUNTIME_NPM="${RUNTIME_NPM:-/srv/alerts-ua/runtime/node/bin/npm}"
 API_SERVICE="${API_SERVICE:-alerts-ua-api.service}"
 PUSH_SERVICE="${PUSH_SERVICE:-alerts-ua-push.service}"
+# Воркеры-демоны (src/workers/daemon.ts): перезапускаются после деплоя,
+# только если были активны (llm-worker.bat stop не должен отменяться деплоем).
+WORKER_SERVICES="${WORKER_SERVICES:-alerts-ua-poll.service alerts-ua-telegram-ingest.service alerts-ua-telegram-parse.service}"
 DTEK_SERVICE="${DTEK_SERVICE:-dtek-api.service}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3100/api/v1/system/health}"
 FORCE_NPM_INSTALL="${FORCE_NPM_INSTALL:-0}"
@@ -32,6 +35,7 @@ Environment overrides:
   RUNTIME_NPM        default: /srv/alerts-ua/runtime/node/bin/npm
   API_SERVICE        default: alerts-ua-api.service
   PUSH_SERVICE       default: alerts-ua-push.service
+  WORKER_SERVICES    default: alerts-ua-poll.service alerts-ua-telegram-ingest.service alerts-ua-telegram-parse.service
   DTEK_SERVICE       default: dtek-api.service
   HEALTH_URL         default: http://127.0.0.1:3100/api/v1/system/health
   FORCE_NPM_INSTALL  default: 0
@@ -88,6 +92,22 @@ if systemctl is-active --quiet "$PUSH_SERVICE"; then
   PUSH_WAS_ACTIVE=1
 fi
 
+ACTIVE_WORKERS=()
+for worker in $WORKER_SERVICES; do
+  # Только Type=simple: oneshot-юнит под таймером "active" лишь во время прогона.
+  if systemctl is-active --quiet "$worker" \
+    && [[ "$(systemctl show -p Type --value "$worker")" == "simple" ]]; then
+    ACTIVE_WORKERS+=("$worker")
+  fi
+done
+
+restart_workers() {
+  local worker
+  for worker in "${ACTIVE_WORKERS[@]}"; do
+    systemctl restart "$worker" || return 1
+  done
+}
+
 mkdir -p "$RELEASES_DIR"
 
 PREVIOUS_RELEASE="$(readlink -f "$CURRENT_LINK" 2>/dev/null || true)"
@@ -122,6 +142,7 @@ rollback() {
     if [[ "$PUSH_WAS_ACTIVE" == "1" ]]; then
       systemctl restart "$PUSH_SERVICE"
     fi
+    restart_workers || true
   fi
 }
 
@@ -234,6 +255,12 @@ if [[ "$PUSH_WAS_ACTIVE" == "1" ]]; then
   fi
 fi
 
+if ! restart_workers; then
+  echo "Worker daemon failed to restart after deploy, rolling back"
+  rollback
+  exit 1
+fi
+
 sleep 5
 
 HEALTH_OK="0"
@@ -260,6 +287,9 @@ fi
 echo "release=$NEW_RELEASE"
 echo "api=$(systemctl is-active "$API_SERVICE")"
 echo "push=$(systemctl is-active "$PUSH_SERVICE")"
+for worker in "${ACTIVE_WORKERS[@]}"; do
+  echo "worker ${worker%.service}=$(systemctl is-active "$worker")"
+done
 echo "dtek=$(systemctl is-active "$DTEK_SERVICE")"
 echo "health=ok"
 echo "TEST_DEPLOY_SCRIPT_EXECUTED=$(date +%s)"
