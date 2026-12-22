@@ -90,15 +90,8 @@ export class OccupiedTerritoriesService {
         this.cache.failure.fileModifiedAt === fileModifiedAt &&
         now - this.cache.failure.failedAt < NEGATIVE_CACHE_TTL_MS
       ) {
-        return {
-          geojson: null,
-          meta: {
-            loaded_at: null,
-            file_modified_at: fileModifiedAt,
-            is_cached: true,
-            note_uk: 'Файл з даними пошкоджено, повторна спроба пізніше',
-          },
-        };
+        // Пропускаем только этот файл: следующий кандидат может быть исправен
+        continue;
       }
 
       // Проверяем кеш
@@ -142,7 +135,9 @@ export class OccupiedTerritoriesService {
           loadedAt: now,
           fileModifiedAt,
           filePath,
-          failure: null,
+          // Не сбрасываем: битый файл-предшественник иначе перечитывался бы
+          // на каждый запрос, хотя данные отдаёт следующий кандидат
+          failure: this.cache.failure?.filePath === filePath ? null : this.cache.failure,
         };
 
         this.logger.log(`Loaded occupied territories: ${data.features.length} features from ${data.name} (${filePath})`);
