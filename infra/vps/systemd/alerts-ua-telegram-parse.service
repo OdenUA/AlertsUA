@@ -1,5 +1,5 @@
 [Unit]
-Description=Alerts UA Gemini parser daemon (every 15s)
+Description=Alerts UA Gemini parser daemon (every 15s) + threat overlay archiver (every 5 min)
 After=network.target postgresql.service redis-server.service
 
 [Service]
@@ -16,7 +16,7 @@ User=alerts-ua
 Group=alerts-ua
 WorkingDirectory=/srv/alerts-ua/app/current
 EnvironmentFile=/srv/alerts-ua/env/.env.worker
-ExecStart=/srv/alerts-ua/runtime/node/bin/node dist/workers/daemon.js telegram-parse
+ExecStart=/srv/alerts-ua/runtime/node/bin/node dist/workers/daemon.js telegram-parse archive-threats
 
 [Install]
 WantedBy=multi-user.target

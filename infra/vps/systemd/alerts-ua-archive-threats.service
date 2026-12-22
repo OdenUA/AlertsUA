@@ -1,5 +1,5 @@
 [Unit]
-Description=Alerts UA threat overlays archiver
+Description=Alerts UA threat overlays archiver (manual run; scheduled archiving is the archive-threats loop in alerts-ua-telegram-parse.service)
 After=network.target
 
 [Service]

@@ -22,6 +22,7 @@ import { INestApplicationContext, Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { AlertsService } from '../modules/alerts/alerts.service';
+import { MapService } from '../modules/map/map.service';
 import { GeminiThreatParserService } from '../modules/telegram/gemini-threat-parser.service';
 import { TelegramIngestService } from '../modules/telegram/telegram-ingest.service';
 
@@ -59,6 +60,17 @@ const LOOPS: Record<string, LoopDefinition> = {
     defaultTimeoutMs: 5 * 60_000,
     run: (app) => app.get(GeminiThreatParserService).processPendingJobs(),
     isIdle: (result) => !result?.picked_jobs,
+  },
+  // Keeps threat_visual_overlays.status = 'active' down to what the map can
+  // still show (sql/0021), so the map overlay query does not scan thousands of
+  // stale rows. MapService already logs non-zero archive counts.
+  'archive-threats': {
+    intervalEnv: 'WORKER_ARCHIVE_THREATS_INTERVAL_MS',
+    defaultIntervalMs: 5 * 60_000,
+    timeoutEnv: 'WORKER_ARCHIVE_THREATS_TIMEOUT_MS',
+    defaultTimeoutMs: 2 * 60_000,
+    run: (app) => app.get(MapService).archiveOldThreats(),
+    isIdle: () => true,
   },
 };
 

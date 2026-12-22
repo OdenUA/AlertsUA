@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Worker to archive old threat overlays
- * Should run daily via systemd timer
+ * Manual one-off run. Scheduled archiving runs every 5 min as the
+ * `archive-threats` loop of src/workers/daemon.ts (alerts-ua-telegram-parse).
  */
 
 import { NestFactory } from '@nestjs/core';
