@@ -34,9 +34,9 @@ android {
         applicationId = "com.alertsua.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
+        versionCode = 57
 
-        versionName = "0.8.16"
+        versionName = "0.8.17"
         buildConfigField("String", "DEFAULT_API_BASE_URL", "\"http://173.242.53.129/api/v1\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -132,6 +132,8 @@ dependencies {
     implementation("com.google.firebase:firebase-analytics-ktx:22.1.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.google.android.gms:play-services-ads:25.4.0")
+    // CMP Google (IAB TCF): согласие на рекламу в ЕЭЗ, Великобритании и Швейцарии
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
     // In-App Updates: немедленное/гибкое обновление из Play; await() для Task API
     implementation("com.google.android.play:app-update-ktx:2.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")

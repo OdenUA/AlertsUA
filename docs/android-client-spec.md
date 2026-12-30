@@ -272,8 +272,13 @@ default true, android_id ≤64):
   Analytics).
 - **Ad unit (баннер)**: `ca-app-pub-7267693224424927/6615114075`, размер
   `AdSize.BANNER`.
+- **Согласие (GDPR/TCF)**: `user-messaging-platform` (Google UMP).
+  `ConsentManager.gatherConsent` вызывается в `MainActivity.onCreate`; до
+  `canRequestAds() == true` реклама не запрашивается. Пункт «Налаштування згоди
+  на рекламу» в настройках виден, только если UMP его требует. Для показа формы
+  в AdMob должно быть опубликовано сообщение «Европейские нормативные требования».
 - Зависимость `play-services-ads`; `MobileAds.initialize` — асинхронно в IO
-  из `Application.onCreate`.
+  из `ConsentManager`, только после разрешения UMP.
 - Баннер — фиксированный блок между верхней панелью и картой; `AdView`
   создаётся один раз (`remember {}`), уничтожается в `onDispose`; скрывается
   в полноэкранном режиме.

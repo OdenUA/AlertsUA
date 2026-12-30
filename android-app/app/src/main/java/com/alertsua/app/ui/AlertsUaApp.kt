@@ -80,6 +80,7 @@ import com.alertsua.app.data.THEME_MODE_DARK
 import com.alertsua.app.data.THEME_MODE_LIGHT
 import com.alertsua.app.map.CurrentAlertBannerState
 import com.alertsua.app.admob.AdManager
+import com.alertsua.app.admob.ConsentManager
 import com.alertsua.app.admob.AdMobBanner as AdMobComposableBanner
 import com.alertsua.app.map.AlertMapScreen
 import com.alertsua.app.rateprompt.RatePromptManager
@@ -362,8 +363,8 @@ fun AlertsUaApp(
                         }
                         // Адаптивный баннер подбирается под фактическую ширину
                         // своей половины (AdView фиксирует размер один раз).
-                        // Реклама отключена — статус занимает всю строку.
-                        if (!AdManager.areAdsDisabled(context)) {
+                        // Реклама отключена или нет согласия — статус занимает всю строку.
+                        if (!AdManager.areAdsDisabled(context) && ConsentManager.canRequestAds) {
                             BoxWithConstraints(
                                 // Отступ справа — как у плашки статуса слева
                                 modifier = Modifier.weight(1f).padding(end = 12.dp),

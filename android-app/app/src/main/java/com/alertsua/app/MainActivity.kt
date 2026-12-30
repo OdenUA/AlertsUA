@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.alertsua.app.admob.ConsentManager
 import com.alertsua.app.data.AlertsRepository
 import com.alertsua.app.map.MapReadyState
 import com.alertsua.app.notifications.DndSync
@@ -149,6 +150,9 @@ class MainActivity : ComponentActivity() {
         }
 
         ensureNotificationsPermission()
+
+        // Согласие на рекламу (UMP): проверяется при каждом запуске
+        ConsentManager.gatherConsent(this)
 
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             if (task.isSuccessful) {

@@ -166,4 +166,8 @@
     <string name="dnd_start">Початок</string>
     <string name="dnd_end">Кінець</string>
     <string name="dnd_empty_window">Час початку та кінця збігається — режим не діятиме</string>
+    <string name="settings_privacy_section">Конфіденційність</string>
+    <string name="settings_ad_privacy_title">Налаштування згоди на рекламу</string>
+    <string name="settings_ad_privacy_hint">Переглянути або змінити свій вибір</string>
+    <string name="settings_ad_privacy_error">Не вдалося відкрити налаштування згоди</string>
 </resources>

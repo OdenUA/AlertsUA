@@ -78,6 +78,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.alertsua.app.R
+import com.alertsua.app.admob.ConsentManager
 import com.alertsua.app.notifications.DndSync
 import com.alertsua.app.notifications.NotificationSettingsManager
 
@@ -246,6 +247,20 @@ fun SettingsScreen(
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                     },
                 )
+            }
+
+            // Только там, где UMP требует дать возможность изменить выбор (ЕЭЗ и др.)
+            if (activity != null && ConsentManager.privacyOptionsRequired) {
+                SettingsSection(title = stringResource(R.string.settings_privacy_section)) {
+                    val errorText = stringResource(R.string.settings_ad_privacy_error)
+                    AdPrivacyItem(
+                        onClick = {
+                            ConsentManager.showPrivacyOptions(activity) {
+                                Toast.makeText(context, errorText, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
             }
 
             SettingsSection(title = "Подякувати розробнику") {
@@ -455,6 +470,27 @@ private fun ThemeModeItem(themeMode: String, onThemeModeChange: (String) -> Unit
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AdPrivacyItem(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.settings_ad_privacy_title),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = stringResource(R.string.settings_ad_privacy_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
